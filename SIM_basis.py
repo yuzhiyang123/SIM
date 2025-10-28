@@ -1,0 +1,275 @@
+import numpy as np
+from math import ceil, sqrt
+
+import torch
+from scipy.linalg import sqrtm
+from optimizer import _Adam, _AdamW, _SGD, _Momentum, _RMSProp
+from utils import get_path_loss
+
+
+class StackedSurface(object):
+    def __init__(self, in_dict):
+        required_params = ['r', 'd', 'atoms_num', 'layers', 'light_lambda', 'atoms_row_max',
+                           'M', 'sigma', 'sigma_back', 'Pt', 'atoms_area', 'D_t',
+                           'd_r_low', 'd_r_high', 'high', 'C_0', 'alpha']
+        for name in required_params:
+            if name in in_dict:
+                setattr(self, name, in_dict[name])
+        if 'rho' in in_dict:
+            self.rho = in_dict['rho']
+            self.sqrt_one_minus_rho2 = sqrt(1 - self.rho**2)
+        else:
+            self.rho, self.sqrt_one_minus_rho2 = 1, 0
+
+        if self.M == 4:
+            self.pos = [[0.25, 0.25], [0.25, -0.25], [-0.25, 0.25], [-0.25, -0.25]]
+        elif self.M == 9:
+            self.pos = [[0.5, 0.5], [0, 0.5], [-0.5, 0.5], [0.5, 0], [0, 0],
+                        [-0.5, 0], [0.5, -0.5], [0, -0.5], [-0.5, -0.5]]
+        else:
+            self.pos = []
+            for i in range(self.M):
+                a = i - (self.M + 1) / 2
+                self.pos.append([a / 2, 0])
+        self.w = self.get_weight_between_layers()
+        self.w0 = self.get_weight_first_layer()
+
+        # Init
+        self.P, self.phis, self.G = (torch.empty(self.M, dtype=torch.float),
+                                     [torch.empty(self.atoms_num, dtype=torch.cfloat)] * self.layers,
+                                     torch.empty(self.atoms_num, self.M, dtype=torch.cfloat))
+        self.R_Tx = torch.from_numpy(sqrtm(self.get_related_matrix(self.atoms_num))).to(torch.cfloat)
+        self.Releigh_G = None
+        self.pl = None
+        self._opt = None
+        # self.reset_exp()
+        self.set_optimizer(in_dict['optimizer'])
+        if in_dict['ref_signal'] == 'DFT':
+            self.ref_signal = self.get_DFT_matrix()
+        elif in_dict['ref_signal'] == 'identity':
+            self.ref_signal = self.get_identical_matrix()
+        else:
+            raise NotImplementedError
+
+    """
+    stack metasurfaces part
+    """
+
+    def init_stack_ris_coef(self):
+        phis = []
+        for _ in range(self.layers):
+            phi = np.random.rand(self.atoms_num) * 2 * np.pi
+            phi = np.exp(1j * phi)
+            phi = torch.from_numpy(phi).to(torch.cfloat)
+            phis.append(phi)
+        return phis
+
+    def get_distance_atom_same_layer(self, a, b):
+        """
+        :param a: location of first atom shape(-1)
+        :param b: location of second atom shape(-1)
+        :return: distance of atoms in same layer
+        """
+        return self.r * np.linalg.norm(a - b)
+
+    def get_distance_atom_diff_layer(self, a, b):
+        """
+        :param a: location of first atom shape(-1)
+        :param b: location of second atom shape(-1)
+        :return: distance of atoms of diff layer
+        """
+        r_mm = self.get_distance_atom_same_layer(a, b)
+        return np.sqrt(np.square(r_mm) + np.square(self.d))
+
+    def get_distance_atom_first_layer(self, a, b):
+        """
+        get distance between first surface and data stream
+        :param a: location of atom in first surface (2,)
+        :param b: s-th data stream, int
+        :return:
+        """
+        r_ms = np.sqrt(
+            np.square((a[1] - (self.atoms_row_max + 1) / 2) * self.r - self.pos[b-1][0] * self.light_lambda)
+            + np.square((a[0] - (self.atoms_row_max + 1) / 2) * self.r - self.pos[b-1][1] * self.light_lambda)
+            + np.square(self.d)
+        )
+        return r_ms
+
+    def get_w_between_atoms(self, a, b):
+        r_l_mm = self.get_distance_atom_diff_layer(a, b)
+        return self.cal_wave_propagation(r_l_mm)
+
+    def get_w_first_layer(self, a, b):
+        r_l_mm = self.get_distance_atom_first_layer(a, b)
+        return self.cal_wave_propagation(r_l_mm)
+
+    def cal_wave_propagation(self, r_l_mm):
+        # w = self.light_lambda / (4 * np.pi * r_l_mm) * np.exp(- 1j * 2 * np.pi * r_l_mm / self.light_lambda)
+        # w = 1 / (np.sqrt(4 * np.pi) * r_l_mm) * np.exp(- 1j * 2 * np.pi * r_l_mm / self.light_lambda)
+        w = self.d / np.square(r_l_mm) * (1 / 2 / np.pi / r_l_mm - 1j / self.light_lambda) * \
+            np.exp(1j * 2 * np.pi * r_l_mm / self.light_lambda) * self.atoms_area
+        return w
+
+    def get_weight_between_layers(self):
+        w = np.zeros((self.atoms_num, self.atoms_num), dtype='complex64')
+        for i in range(self.atoms_num):
+            for j in range(self.atoms_num):
+                w[i, j] = self.get_w_between_atoms(self.get_index_of_atom(i), self.get_index_of_atom(j))
+        return torch.from_numpy(w).to(torch.cfloat)
+
+    def get_weight_first_layer(self):
+        w = np.zeros((self.atoms_num, self.M), dtype='complex64')
+        for i in range(self.atoms_num):
+            for j in range(self.M):
+                w[i, j] = self.get_w_first_layer(self.get_index_of_atom(i), j+1)
+        return torch.from_numpy(w).to(torch.cfloat)
+
+    def get_index_of_atom(self, n):
+        return np.array([ceil((n + 1) / self.atoms_row_max), n % self.atoms_row_max + 1])
+
+
+    def get_related_matrix(self, num):
+        R = np.zeros((num, num))
+        for i in range(num):
+            for j in range(num):
+                temp = np.sinc(
+                    2 * self.get_distance_atom_same_layer(
+                        self.get_index_of_atom(i), self.get_index_of_atom(j)) / self.light_lambda
+                )
+                # Digital accuracy correction
+                # if temp < 1e-10:
+                #     R[i, j] = 0
+                # else:
+                #     R[i, j] = temp
+                R[i, j] = temp
+        return R
+
+    def reset_G(self):
+        self.pl = get_path_loss(self.M, self.d_r_low, self.d_r_high, self.high,
+                                self.C_0, self.alpha, self.D_t, self.light_lambda)
+        self.pl = np.diag(np.sqrt(self.pl)) * 1e6
+        self.pl = torch.from_numpy(self.pl).to(torch.cfloat)
+        self.Releigh_G = torch.randn(self.M, self.atoms_num, dtype=torch.cfloat)
+        self.G = self.pl @ self.Releigh_G @ self.R_Tx
+
+    def render_G(self):
+        new_G = torch.randn_like(self.Releigh_G)
+        self.Releigh_G = self.Releigh_G * self.rho + new_G * self.sqrt_one_minus_rho2
+        self.G = self.pl @ self.Releigh_G @ self.R_Tx
+
+    def reset_exp(self, seed=42):
+        np.random.seed(seed)
+        torch.random.manual_seed(seed)
+        self.P = torch.ones(self.M,) * (self.Pt / self.M)
+        self.phis = self.init_stack_ris_coef()
+        self.reset_G()
+        self._opt.init_state(self)
+
+    def get_DFT_matrix(self):
+        a = torch.arange(self.M).view(-1, 1) + torch.arange(self.M).view(1, -1)
+        a = a * 2 * np.pi / self.M
+        return torch.exp(1j * a)
+
+    def get_identical_matrix(self):
+        return torch.eye(self.M, dtype=torch.cfloat)
+
+    """
+    transmission_part
+    """
+    def forward_transmission(self, signal):
+        """
+        get output of transmit stack surfaces
+        :param signal: torch.cfloat with shape (self.M, T)
+        :return: matrix of stack surfaces
+        """
+        P = torch.diag_embed(torch.sqrt(self.P)).to(dtype=torch.complex64)
+        signal = P @ signal
+
+        all_weights = []
+        weight = self.w0
+        all_signals = [weight @ signal]
+        for i in range(self.layers):
+            weight = torch.diag_embed(self.phis[i]) @ weight
+            all_weights.append(weight)
+            if i < self.layers - 1:
+                weight = self.w @ weight
+                all_signals.append(weight @ signal)
+        output = self.G @ weight @ signal
+        noisy_output = output + torch.randn_like(output) * self.sigma
+        return output, noisy_output, all_signals, all_weights
+
+    def backward_transmission(self, signal):
+        """
+        get output of transmit stack surfaces
+        :param signal: torch.cfloat with shape (self.M, T)
+        :return: matrix of stack surfaces
+        """
+        signal = signal.T
+        signal = signal @ self.G
+        all_signals = [signal.T]
+        for i in reversed(range(self.layers)):
+            ris_gain = torch.diag_embed(self.phis[i])
+            if i == 0:
+                signal = signal @ ris_gain @ self.w0
+                signal = signal + torch.randn_like(signal) * self.sigma_back
+            else:
+                signal = signal @ ris_gain @ self.w
+                all_signals.append(signal.T)
+        return signal.T, reversed(all_signals)
+
+    def calc_pinv(self, start_signal, all_weights):
+        all_signals = []
+        for i in range(self.layers):
+            signal = all_weights[i] @ start_signal
+            all_signals.append(signal)
+        return all_signals
+
+    '''
+    Gradient related
+    '''
+    @staticmethod
+    def calc_grad_diag(before_mat, after_grad):
+        grad = after_grad * before_mat.conj()
+        return grad.sum(dim=1)
+
+    def calc_grad(self, ori_transmitted_signal, backward_final_signal, forward_calc_results, backward_calc_results):
+        P_sqrt_grad = self.calc_grad_diag(ori_transmitted_signal, backward_final_signal.conj())
+        P_grad = P_sqrt_grad.real / (2 * torch.sqrt(self.P))
+        phis_grad = []
+        for f, b in zip(forward_calc_results, backward_calc_results):
+            phis_grad.append(self.calc_grad_diag(f, b.conj()))
+        return P_grad, phis_grad
+
+    def update_P(self, P):
+        P_power = torch.sum(P.relu_())
+        return P * (self.Pt / P_power)
+
+    @staticmethod
+    def update_phi(phi):
+        phi_abs = phi.abs()
+        return torch.where(phi_abs > 1, phi / phi_abs, phi)
+
+    def set_optimizer(self, opt_dict):
+        name = opt_dict.get("name", "sgd").lower()
+        lr = opt_dict.get("lr", 1e-2)
+        kwargs = {k: v for k, v in opt_dict.items() if k not in ("name", "lr")}
+
+        if name == "sgd":
+            self._opt = _SGD(self, lr)
+        elif name in ["momentum", "sgdm"]:
+            self._opt = _Momentum(self, lr, **kwargs)
+        elif name in ["nesterov", "nAG"]:
+            self._opt = _Momentum(self, lr, nesterov=True, **kwargs)
+        elif name == "rmsprop":
+            self._opt = _RMSProp(self, lr, **kwargs)
+        elif name == "adam":
+            self._opt = _Adam(self, lr, **kwargs)
+        elif name == "adamw":
+            self._opt = _AdamW(self, lr, **kwargs)
+        else:
+            raise ValueError(f"unknown optimizer: {name}")
+
+    def optimizer_step(self, P_grad, phis_grad):
+        if self._opt is None:
+            raise RuntimeError("call set_optimizer(...) first")
+        self._opt.step(self, P_grad, phis_grad)

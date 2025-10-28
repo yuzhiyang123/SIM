@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Generated files
+*.pdf
+
+# Results and logs
+*.log
+
+# Claude Code config (not needed by collaborators)
+CLAUDE.md
+
+# Generated experiment results
+*.png
+*.json
+
+# Debug/test scripts
+analyze_*.py
+verify_*.py
+debug_*.py
+test_*.py
+
+# Old/backup directories
+old/
+old_code/
+sessions_backup/
+
+# Virtual environment
+venv/
+env/
+ENV/
+
+# OS
+.DS_Store
+Thumbs.db
