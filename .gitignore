@@ -21,10 +21,6 @@ __pycache__/
 # Claude Code config (not needed by collaborators)
 CLAUDE.md
 
-# Generated experiment results
-*.png
-*.json
-
 # Debug/test scripts
 analyze_*.py
 verify_*.py

@@ -1,0 +1,37 @@
+{
+  "Freeze": {
+    "avg_rate": 0.32052821266154446,
+    "min_rate": 0.1168745905160904,
+    "std_rate": 0.24318562770514346,
+    "total_transmissions": 0,
+    "initial_rate": 1.5993568897247314
+  },
+  "Projection-2 (lr=1.0)": {
+    "avg_rate": 0.2502681840459506,
+    "min_rate": 0.12857726216316223,
+    "std_rate": 0.170017946401554,
+    "total_transmissions": 600,
+    "initial_rate": 1.5993568897247314
+  },
+  "Projection-5 (lr=0.8)": {
+    "avg_rate": 0.23049864508211612,
+    "min_rate": 0.10749471932649612,
+    "std_rate": 0.13603008452570955,
+    "total_transmissions": 1500,
+    "initial_rate": 1.5993568897247314
+  },
+  "Full-20": {
+    "avg_rate": 0.3965483732024829,
+    "min_rate": 0.16721263527870178,
+    "std_rate": 0.32045778743739944,
+    "total_transmissions": 6000,
+    "initial_rate": 1.5993568897247314
+  },
+  "Hybrid(10:1)": {
+    "avg_rate": 0.3066351713240147,
+    "min_rate": 0.1452149897813797,
+    "std_rate": 0.1877144265132955,
+    "total_transmissions": 1140,
+    "initial_rate": 1.5993568897247314
+  }
+}
