@@ -239,3 +239,31 @@ if __name__ == '__main__':
     print("3. Baseline methods would need periodic re-estimation (expensive!)")
     print("4. Projected gradient trades off performance for hardware feasibility")
     print("=" * 70)
+
+    # Save raw data to .npz for incremental plotting
+    npz_data = {
+        # Global parameters
+        'M': params.M,
+        'L': params.layers,
+        'N': params.atoms_num,
+        'rho': params.rho,
+        'Pt': params.Pt,
+        'sigma': params.sigma,
+        'num_iter_static': 100,
+        'num_iter_timevarying': 200,
+        'channel_update_interval': 20,
+        'seed': 42,
+    }
+
+    # Save static channel results
+    for method, rates in static_results.items():
+        safe_name = method.replace(' ', '_').replace('(', '_').replace(')', '_')
+        npz_data[f'static__{safe_name}'] = np.array(rates)
+
+    # Save time-varying channel results
+    for method, rates in timevarying_results.items():
+        safe_name = method.replace(' ', '_').replace('(', '_').replace(')', '_')
+        npz_data[f'timevarying__{safe_name}'] = np.array(rates)
+
+    np.savez_compressed('convergence_results.npz', **npz_data)
+    print("\n[Saved] convergence_results.npz (raw data + parameters)")

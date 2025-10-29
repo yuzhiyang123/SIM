@@ -21,7 +21,7 @@ def main():
 
     # Configuration
     params = StackSurfaceConfig()
-    params.rho = 0.95  # Channel correlation (0.95 = low mobility ~3 km/h)
+    params.rho = 0.998  # Channel correlation (0.998 = very slow fading, 100 steps → 81.8% correlation)
     params.optimizer = {'name': 'momentum', 'lr': 0.8, 'momentum': 0.9}
 
     T_channel = 300  # Number of channel changes to track
@@ -101,14 +101,24 @@ def main():
     print(f"\n{'='*80}")
     print("GENERATING PLOTS")
     print("="*80)
+
+    # Plot 1: Per-user average rate
     plot_simple_comparison(results, 'channel_tracking_simple.png')
 
-    # Print summary
+    # Plot 2: Sum rate (compatible with old_code style)
+    from plot_tracking_sumrate import plot_sumrate_comparison, print_sumrate_summary
+    plot_sumrate_comparison(results, 'channel_tracking_sumrate.png')
+
+    # Print summaries
     print_summary_table(results)
+    print_sumrate_summary(results)
     print_insights(results)
 
-    # Save results to file (optional)
+    # Save results to file (JSON + NPZ for raw data)
     import json
+    import numpy as np
+
+    # JSON: Summary statistics (human-readable)
     results_serializable = {}
     for name, res in results.items():
         results_serializable[name] = {
@@ -123,12 +133,67 @@ def main():
         json.dump(results_serializable, f, indent=2)
     print("\n[Saved] tracking_results.json")
 
+    # NPZ: Raw data + all parameters (for incremental plotting)
+    npz_data = {
+        # Global parameters
+        'M': params.M,
+        'L': params.layers,
+        'N': params.atoms_num,
+        'rho': params.rho,
+        'Pt': params.Pt,
+        'sigma': params.sigma,
+        'T_channel': T_channel,
+        'seed': seed,
+    }
+
+    # Store strategy name mapping
+    strategy_names = []
+    strategy_safe_names = []
+
+    # Store raw data for each strategy
+    for name, res in results.items():
+        # Convert to safe numpy array names (replace special chars)
+        safe_name = name.replace(' ', '_').replace('(', '_').replace(')', '_').replace('=', '_').replace('.', '_')
+
+        # Store name mapping
+        strategy_names.append(name)
+        strategy_safe_names.append(safe_name)
+
+        # Store time series data
+        npz_data[f'{safe_name}__rates'] = np.array(res['rates_over_time'])
+        npz_data[f'{safe_name}__per_user_rates'] = np.array(res['per_user_rates'])
+
+        # Store strategy configuration
+        npz_data[f'{safe_name}__config'] = np.array([
+            res.get('update_iters', 0),
+            1 if res.get('use_projection', False) else 0,
+            res.get('learning_rate', 0.0),
+            res['total_transmissions'],
+        ])
+
+        # Store summary statistics
+        npz_data[f'{safe_name}__stats'] = np.array([
+            res['avg_rate'],
+            res['min_rate'],
+            res['std_rate'],
+            res['initial_rate'],
+        ])
+
+    # Store name mappings (as strings joined by '|||' separator)
+    npz_data['_strategy_names'] = np.array('|||'.join(strategy_names), dtype=object)
+    npz_data['_strategy_safe_names'] = np.array('|||'.join(strategy_safe_names), dtype=object)
+
+    np.savez_compressed('tracking_results.npz', **npz_data)
+    print("[Saved] tracking_results.npz (raw data + parameters)")
+
     print("\n" + "="*80)
     print("EXPERIMENT COMPLETED")
     print("="*80)
     print("Output files:")
-    print("  • channel_tracking_simple.png - Visualization")
-    print("  • tracking_results.json - Numerical results")
+    print("  • channel_tracking_simple.png - Per-user average rate [For Humans]")
+    print("  • channel_tracking_sumrate.png - Sum rate (old_code style) [For Humans]")
+    print("  • tracking_results.json - Numerical results [For Humans]")
+    print("  • tracking_results.npz - Raw data + parameters [For AI]")
     print("\nNext steps:")
     print("  • Test different ρ values (0.90, 0.95, 0.98) for speed sensitivity")
     print("  • Test different hybrid ratios (5:1, 10:1, 20:1)")
