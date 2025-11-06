@@ -86,9 +86,6 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
     use_proj = strategy_config.get('use_projection', False)
     lr = strategy_config.get('learning_rate', 0.8)
 
-    # Store original learning rate
-    original_lr = sim._opt.lr
-
     for t in range(T_channel):
         # Channel changes (outer loop)
         sim.render_G()
@@ -108,9 +105,6 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
                 )
                 sim.optimizer_step(P_grad, phi_grads)
                 total_transmissions += 1
-
-            # Restore original learning rate
-            sim._opt.lr = original_lr
 
         # Evaluate current performance
         rate_vec = evaluate_current_rate(sim)
@@ -141,7 +135,7 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
 
 
 def run_hybrid_tracking(params, proj_iters, full_iters, full_every,
-                       proj_lr=1.0, full_lr=0.8, T_channel=300, seed=42):
+                       proj_lr=0.2, full_lr=0.8, T_channel=300, seed=42):
     """
     Run hybrid tracking strategy.
 

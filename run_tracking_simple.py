@@ -21,7 +21,7 @@ def main():
 
     # Configuration
     params = StackSurfaceConfig()
-    params.rho = 0.998  # Channel correlation (0.998 = very slow fading, 100 steps → 81.8% correlation)
+    params.rho = 0.9999  # Channel correlation (0.998 = very slow fading, 100 steps → 81.8% correlation)
     params.optimizer = {'name': 'momentum', 'lr': 0.8, 'momentum': 0.9}
 
     T_channel = 300  # Number of channel changes to track
@@ -53,20 +53,20 @@ def main():
             'use_projection': False,
             'learning_rate': 0.8,
         },
-
-        'Projection-2 (lr=1.0)': {
-            'name': 'Projection-2 (lr=1.0)',
-            'update_iters': 2,
-            'use_projection': True,
-            'learning_rate': 0.0,  # Aggressive: 2 steps must be large
-        },
-
-        'Projection-5 (lr=0.8)': {
-            'name': 'Projection-5 (lr=0.8)',
-            'update_iters': 5,
-            'use_projection': True,
-            'learning_rate': 0.0,  # More steps, can be conservative
-        },
+        #
+        # 'Projection-2 (lr=1.0)': {
+        #     'name': 'Projection-2 (lr=1.0)',
+        #     'update_iters': 2,
+        #     'use_projection': True,
+        #     'learning_rate': 0.0,  # Aggressive: 2 steps must be large
+        # },
+        #
+        # 'Projection-5 (lr=0.8)': {
+        #     'name': 'Projection-5 (lr=0.8)',
+        #     'update_iters': 5,
+        #     'use_projection': True,
+        #     'learning_rate': 0.0,  # More steps, can be conservative
+        # },
 
         'Full-20': {
             'name': 'Full-20',
@@ -90,7 +90,7 @@ def main():
         proj_iters=2,
         full_iters=20,
         full_every=10,  # Every 10 channel changes, do full reopt
-        proj_lr=1.0,    # Aggressive for projection
+        proj_lr=0.2,    # Aggressive for projection
         full_lr=0.8,    # Conservative for full
         T_channel=T_channel,
         seed=seed

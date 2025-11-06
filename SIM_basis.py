@@ -1,5 +1,6 @@
 import numpy as np
 from math import ceil, sqrt
+import os
 
 import torch
 from scipy.linalg import sqrtm
@@ -37,11 +38,14 @@ class StackedSurface(object):
         # Init
         self.P, self.phis, self.G = (torch.empty(self.M, dtype=torch.float),
                                      [torch.empty(self.atoms_num, dtype=torch.cfloat)] * self.layers,
-                                     torch.empty(self.atoms_num, self.M, dtype=torch.cfloat))
+                                     torch.empty(self.M, self.atoms_num, dtype=torch.cfloat))
         self.R_Tx = torch.from_numpy(sqrtm(self.get_related_matrix(self.atoms_num))).to(torch.cfloat)
         self.Releigh_G = None
         self.pl = None
         self._opt = None
+        self._rng_np = np.random.default_rng(42)
+        self._rng_channel = torch.Generator()
+        self._rng_noise = torch.Generator()
         # self.reset_exp()
         self.set_optimizer(in_dict['optimizer'])
         if in_dict['ref_signal'] == 'DFT':
@@ -149,26 +153,39 @@ class StackedSurface(object):
                                 self.C_0, self.alpha, self.D_t, self.light_lambda)
         self.pl = np.diag(np.sqrt(self.pl)) * 1e6
         self.pl = torch.from_numpy(self.pl).to(torch.cfloat)
-        self.Releigh_G = torch.randn(self.M, self.atoms_num, dtype=torch.cfloat)
+        self.Releigh_G = torch.randn(
+            (self.M, self.atoms_num),
+            dtype=torch.cfloat,
+            generator=self._rng_channel
+        )
         self.G = self.pl @ self.Releigh_G @ self.R_Tx
 
     def render_G(self):
-        new_G = torch.randn_like(self.Releigh_G)
+        new_G = torch.randn(
+            (self.M, self.atoms_num),
+            dtype=torch.cfloat,
+            generator=self._rng_channel
+        )
         self.Releigh_G = self.Releigh_G * self.rho + new_G * self.sqrt_one_minus_rho2
         self.G = self.pl @ self.Releigh_G @ self.R_Tx
 
     def reset_exp(self, seed=42):
-        np.random.seed(seed)
-        torch.random.manual_seed(seed)
+        self._rng_np = np.random.default_rng(seed)
+        self._rng_channel.manual_seed(seed)
+        self._rng_noise.manual_seed(seed)
         self.P = torch.ones(self.M,) * (self.Pt / self.M)
         self.phis = self.init_stack_ris_coef()
         self.reset_G()
         self._opt.init_state(self)
 
-    def get_DFT_matrix(self):
-        a = torch.arange(self.M).view(-1, 1) + torch.arange(self.M).view(1, -1)
-        a = a * 2 * np.pi / self.M
-        return torch.exp(1j * a)
+    def get_DFT_matrix(self, unitary: bool = True, sign: int = -1):
+        k = torch.arange(self.M, dtype=torch.float32).view(-1, 1)  # (M,1)
+        n = torch.arange(self.M, dtype=torch.float32).view(1, -1)  # (1,M)
+        ang = 2 * np.pi * (k @ n) / self.M
+        W = torch.exp(1j * sign * ang).to(torch.cfloat)
+        if unitary:
+            W = W / torch.sqrt(torch.tensor(self.M, dtype=torch.float32))
+        return W
 
     def get_identical_matrix(self):
         return torch.eye(self.M, dtype=torch.cfloat)
@@ -195,7 +212,9 @@ class StackedSurface(object):
                 weight = self.w @ weight
                 all_signals.append(weight @ signal)
         output = self.G @ weight @ signal
-        noisy_output = output + torch.randn_like(output) * self.sigma
+        noisy_output = output + torch.randn(
+            output.shape, dtype=torch.cfloat, generator=self._rng_noise
+        ) * self.sigma
         return output, noisy_output, all_signals, all_weights
 
     def backward_transmission(self, signal):
@@ -211,7 +230,9 @@ class StackedSurface(object):
             ris_gain = torch.diag_embed(self.phis[i])
             if i == 0:
                 signal = signal @ ris_gain @ self.w0
-                signal = signal + torch.randn_like(signal) * self.sigma_back
+                signal = signal + torch.randn(
+                    signal.shape, dtype=torch.cfloat, generator=self._rng_noise
+                ) * self.sigma_back
             else:
                 signal = signal @ ris_gain @ self.w
                 all_signals.append(signal.T)
@@ -242,7 +263,7 @@ class StackedSurface(object):
 
     def update_P(self, P):
         P_power = torch.sum(P.relu_())
-        return P * (self.Pt / P_power)
+        return P * (self.Pt / (P_power + 1e-12))
 
     @staticmethod
     def update_phi(phi):
@@ -251,21 +272,22 @@ class StackedSurface(object):
 
     def set_optimizer(self, opt_dict):
         name = opt_dict.get("name", "sgd").lower()
-        lr = opt_dict.get("lr", 1e-2)
-        kwargs = {k: v for k, v in opt_dict.items() if k not in ("name", "lr")}
+        lr_phi = opt_dict.get("lr_phi", 1e-2)
+        lr_P = opt_dict.get("lr_P", 1e-2)
+        kwargs = {k: v for k, v in opt_dict.items() if k not in ("name", "lr_phi", "lr_P")}
 
         if name == "sgd":
-            self._opt = _SGD(self, lr)
+            self._opt = _SGD(self, lr_phi, lr_P)
         elif name in ["momentum", "sgdm"]:
-            self._opt = _Momentum(self, lr, **kwargs)
-        elif name in ["nesterov", "nAG"]:
-            self._opt = _Momentum(self, lr, nesterov=True, **kwargs)
+            self._opt = _Momentum(self, lr_phi, lr_P, **kwargs)
+        elif name in ["nesterov", "nag"]:
+            self._opt = _Momentum(self, lr_phi, lr_P, nesterov=True, **kwargs)
         elif name == "rmsprop":
-            self._opt = _RMSProp(self, lr, **kwargs)
+            self._opt = _RMSProp(self, lr_phi, lr_P, **kwargs)
         elif name == "adam":
-            self._opt = _Adam(self, lr, **kwargs)
+            self._opt = _Adam(self, lr_phi, lr_P, **kwargs)
         elif name == "adamw":
-            self._opt = _AdamW(self, lr, **kwargs)
+            self._opt = _AdamW(self, lr_phi, lr_P, **kwargs)
         else:
             raise ValueError(f"unknown optimizer: {name}")
 
@@ -273,3 +295,134 @@ class StackedSurface(object):
         if self._opt is None:
             raise RuntimeError("call set_optimizer(...) first")
         self._opt.step(self, P_grad, phis_grad)
+
+    def save_state(self, path: str):
+        """
+        保存当前仿真状态（含 RNG 状态）。
+        - P, phis, G, Releigh_G, pl, R_Tx, w, w0
+        - 独立的 numpy / torch 生成器状态（_rng_np/_rng_channel/_rng_noise）
+        - 基本构造配置（用于必要时恢复）
+        """
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+
+        # 收集配置（便于跨进程/会话恢复）
+        cfg_keys = [
+            'r', 'd', 'atoms_num', 'layers', 'light_lambda', 'atoms_row_max', 'M',
+            'sigma', 'sigma_back', 'Pt', 'atoms_area', 'D_t', 'd_r_low', 'd_r_high',
+            'high', 'C_0', 'alpha'
+        ]
+        cfg = {k: getattr(self, k) for k in cfg_keys if hasattr(self, k)}
+        cfg['rho'] = getattr(self, 'rho', 1)
+        # 记录 ref_signal 的类型（DFT / identity），便于重建
+        cfg['ref_signal'] = 'DFT' if torch.allclose(self.get_DFT_matrix(), self.ref_signal) else 'identity'
+
+        state = {
+            "P": self.P,
+            "phis": self.phis,
+            "G": self.G,
+            "Releigh_G": self.Releigh_G,
+            "pl": self.pl,
+            "R_Tx": self.R_Tx,
+            "w": self.w,
+            "w0": self.w0,
+        }
+
+        # RNG 状态
+        rng_pkg = {
+            "np_bitgen_type": (type(self._rng_np.bit_generator).__name__ if getattr(self, "_rng_np", None) else None),
+            "np_state": (self._rng_np.bit_generator.state if getattr(self, "_rng_np", None) else None),
+            "torch_channel_state": (self._rng_channel.get_state() if getattr(self, "_rng_channel", None) else None),
+            "torch_noise_state": (self._rng_noise.get_state() if getattr(self, "_rng_noise", None) else None),
+        }
+
+        pkg = {
+            "version": 1,
+            "config": cfg,
+            "state": state,
+            "rng": rng_pkg,
+            "optimizer_state": (
+                self._opt.state_dict() if getattr(self, "_opt", None) and hasattr(self._opt, "state_dict") else None),
+        }
+        torch.save(pkg, path)
+
+    @classmethod
+    def load_state(cls, path: str, map_location: str | None = None,
+                   override_in_dict: dict | None = None, strict: bool = True):
+        """
+        读取并恢复仿真状态（含 RNG）。
+        - map_location: 传 'cpu' 可强制加载到 CPU
+        - override_in_dict: 用来覆盖保存时的配置（比如你想换一两个参数）
+        - strict: 若维度或关键配置不匹配，是否抛错
+        返回：恢复好的 StackedSurface 实例
+        """
+        pkg = torch.load(path, map_location=map_location or 'cpu')
+        if "config" not in pkg or "state" not in pkg:
+            raise RuntimeError("checkpoint 缺少必要字段(config/state)")
+
+        saved_cfg = pkg["config"]
+        load_cfg = dict(saved_cfg)
+        if override_in_dict:
+            load_cfg.update(override_in_dict)
+
+        # 构造实例（按保存的配置/或覆盖后的配置）
+        obj = cls(load_cfg)
+
+        # 恢复张量状态
+        S = pkg["state"]
+        obj.P = S["P"].to(dtype=torch.float32)  # P 是实数
+        obj.phis = [t.to(dtype=torch.cfloat) for t in S["phis"]]
+        obj.G = S["G"].to(dtype=torch.cfloat)
+        obj.Releigh_G = S["Releigh_G"].to(dtype=torch.cfloat)
+        obj.pl = S["pl"].to(dtype=torch.cfloat)
+        obj.R_Tx = S["R_Tx"].to(dtype=torch.cfloat)
+        obj.w = S.get("w", obj.get_weight_between_layers()).to(dtype=torch.cfloat)
+        obj.w0 = S.get("w0", obj.get_weight_first_layer()).to(dtype=torch.cfloat)
+
+        # 检查维度一致性（必要时）
+        def _shape(x):
+            return tuple(x.shape) if isinstance(x, torch.Tensor) else None
+
+        expect = {
+            "P": (obj.M,),
+            "G": (obj.M, obj.atoms_num),
+            "Releigh_G": (obj.M, obj.atoms_num),
+            "pl": (obj.M, obj.M),
+            "R_Tx": (obj.atoms_num, obj.atoms_num),
+        }
+        for k, shp in expect.items():
+            if k in S and _shape(getattr(obj, k)) != shp and strict:
+                raise ValueError(f"shape mismatch for {k}: {_shape(getattr(obj, k))} vs expected {shp}")
+
+        R = pkg.get("rng", {})
+        obj.seed = R.get("seed", None)
+
+        if R.get("np_state") is not None:
+            bitgen_name = R.get("np_bitgen_type", "PCG64")
+            try:
+                BitGen = getattr(np.random, bitgen_name)
+                obj._rng_np = np.random.Generator(BitGen())
+                obj._rng_np.bit_generator.state = R["np_state"]
+            except Exception:
+                obj._rng_np = np.random.default_rng(int(obj.seed) if obj.seed is not None else 42)
+        else:
+            obj._rng_np = np.random.default_rng(int(obj.seed) if obj.seed is not None else 42)
+
+        obj._rng_channel = torch.Generator()
+        if R.get("torch_channel_state") is not None:
+            obj._rng_channel.set_state(R["torch_channel_state"])
+        else:
+            obj._rng_channel.manual_seed(int(obj.seed) + 1000 if obj.seed is not None else 1000)
+
+        obj._rng_noise = torch.Generator()
+        if R.get("torch_noise_state") is not None:
+            obj._rng_noise.set_state(R["torch_noise_state"])
+        else:
+            obj._rng_noise.manual_seed(int(obj.seed) + 2000 if obj.seed is not None else 2000)
+
+        try:
+            if pkg.get("optimizer_state") and getattr(obj, "_opt", None) and hasattr(obj._opt, "load_state_dict"):
+                obj._opt.load_state_dict(pkg["optimizer_state"])
+        except Exception:
+            pass
+
+        return obj
