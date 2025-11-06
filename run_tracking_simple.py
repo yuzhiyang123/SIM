@@ -58,21 +58,21 @@ def main():
             'name': 'Projection-2 (lr=1.0)',
             'update_iters': 2,
             'use_projection': True,
-            'learning_rate': 1.0,  # Aggressive: 2 steps must be large
+            'learning_rate': 0.0,  # Aggressive: 2 steps must be large
         },
 
         'Projection-5 (lr=0.8)': {
             'name': 'Projection-5 (lr=0.8)',
             'update_iters': 5,
             'use_projection': True,
-            'learning_rate': 0.8,  # More steps, can be conservative
+            'learning_rate': 0.0,  # More steps, can be conservative
         },
 
         'Full-20': {
             'name': 'Full-20',
             'update_iters': 20,
             'use_projection': False,
-            'learning_rate': 0.8,  # Conservative: 20 steps for stable convergence
+            'learning_rate': 0.0,  # Conservative: 20 steps for stable convergence
         },
     }
 
@@ -194,11 +194,6 @@ def main():
     print("  • channel_tracking_sumrate.png - Sum rate (old_code style) [For Humans]")
     print("  • tracking_results.json - Numerical results [For Humans]")
     print("  • tracking_results.npz - Raw data + parameters [For AI]")
-    print("\nNext steps:")
-    print("  • Test different ρ values (0.90, 0.95, 0.98) for speed sensitivity")
-    print("  • Test different hybrid ratios (5:1, 10:1, 20:1)")
-    print("  • Compare with periodic CSI re-estimation baseline")
-    print("="*80)
 
 
 if __name__ == '__main__':
