@@ -24,7 +24,7 @@ def evaluate_current_rate(sim):
     return rate
 
 
-def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
+def run_channel_tracking(params, strategy_config, T_channel=300, seed=42, reset_momentum=False):
     """
     Run channel tracking experiment.
 
@@ -35,9 +35,12 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
             'update_iters': 2,        # Inner loop iterations per channel change
             'use_projection': True,
             'learning_rate': 1.0,     # Aggressive for projection, conservative for full
+            'penalty_forward_correction': False,  # Fix2: move penalty to forward correction
+            'filter_signal_first': False,         # Fix1: filter signal before gradient
         }
         T_channel: Number of channel changes (outer loop)
         seed: Random seed
+        reset_momentum: If True, reset optimizer momentum state after each channel change
 
     Returns:
         {
@@ -53,6 +56,9 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
     print(f"  update_iters: {strategy_config['update_iters']}")
     print(f"  use_projection: {strategy_config['use_projection']}")
     print(f"  learning_rate: {strategy_config.get('learning_rate', 0.8)}")
+    print(f"  penalty_forward_correction: {strategy_config.get('penalty_forward_correction', False)}")
+    print(f"  filter_signal_first: {strategy_config.get('filter_signal_first', False)}")
+    print(f"  reset_momentum: {reset_momentum}")
 
     # Initialize simulation
     params_dict = asdict(params)
@@ -85,6 +91,8 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
     n_iters = strategy_config.get('update_iters', 0)
     use_proj = strategy_config.get('use_projection', False)
     lr = strategy_config.get('learning_rate', 0.8)
+    penalty_forward = strategy_config.get('penalty_forward_correction', False)
+    filter_first = strategy_config.get('filter_signal_first', False)
 
     # Store original learning rate
     original_lr = sim._opt.lr
@@ -92,6 +100,10 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
     for t in range(T_channel):
         # Channel changes (outer loop)
         sim.render_G()
+
+        # Reset momentum state if requested (clear history from previous channel)
+        if reset_momentum and hasattr(sim._opt, 'vphis'):
+            sim._opt.init_state(sim)
 
         # Algorithm response (inner loop)
         if n_iters > 0:
@@ -104,7 +116,9 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
                     params.penalty_weight,
                     params.UE_max_power,
                     params.UE_alpha,
-                    calc_grad_proj=use_proj
+                    calc_grad_proj=use_proj,
+                    filter_signal_first=filter_first,
+                    penalty_forward_correction=penalty_forward
                 )
                 sim.optimizer_step(P_grad, phi_grads)
                 total_transmissions += 1
@@ -141,7 +155,7 @@ def run_channel_tracking(params, strategy_config, T_channel=300, seed=42):
 
 
 def run_hybrid_tracking(params, proj_iters, full_iters, full_every,
-                       proj_lr=1.0, full_lr=0.8, T_channel=300, seed=42):
+                       proj_lr=1.0, full_lr=0.8, T_channel=300, seed=42, reset_momentum=False):
     """
     Run hybrid tracking strategy.
 
@@ -156,10 +170,12 @@ def run_hybrid_tracking(params, proj_iters, full_iters, full_every,
         full_lr: Learning rate for full reopt (conservative)
         T_channel: Number of channel changes
         seed: Random seed
+        reset_momentum: If True, reset optimizer momentum state after each channel change
     """
     print(f"\nRunning: Hybrid({full_every}:1)")
     print(f"  Projection: {proj_iters} iters, lr={proj_lr}")
     print(f"  Full reopt: {full_iters} iters every {full_every} changes, lr={full_lr}")
+    print(f"  reset_momentum: {reset_momentum}")
 
     # Initialize simulation
     params_dict = asdict(params)
@@ -194,6 +210,10 @@ def run_hybrid_tracking(params, proj_iters, full_iters, full_every,
     for t in range(T_channel):
         # Channel changes
         sim.render_G()
+
+        # Reset momentum state if requested
+        if reset_momentum and hasattr(sim._opt, 'vphis'):
+            sim._opt.init_state(sim)
 
         # Decide strategy
         if t % full_every == 0:
