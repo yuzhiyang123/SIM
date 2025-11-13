@@ -60,7 +60,7 @@ class Writer:
         self.to_dataframe().to_csv(path, index=index)
 
 
-def get_path_loss(M, d_r_low, d_r_high, high, C_0, alpha, D_t, light_lambda):
+def get_path_loss(M, d_r_low, d_r_high, high, C_0, alpha, D_t, light_lambda, np_gen):
     """
     generate path loss vector in different way
     :param M: the number of users
@@ -77,7 +77,7 @@ def get_path_loss(M, d_r_low, d_r_high, high, C_0, alpha, D_t, light_lambda):
     # a = np.array([100, 150, 125, 200])
     # user_d = np.sqrt(np.square(a) + np.square(high - D_t))
     # simulation 1
-    user_d = np.sqrt(np.square(np.random.uniform(d_r_low, d_r_high, M)) + np.square(high - D_t))
+    user_d = np.sqrt(np.square(np_gen.uniform(d_r_low, d_r_high, M)) + np.square(high - D_t))
     pl = 10 ** (C_0/10) * (user_d ** -alpha)
     # simulation 2
     # users = np.arange(1, M + 1)

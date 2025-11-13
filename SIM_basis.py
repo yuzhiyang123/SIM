@@ -12,7 +12,7 @@ class StackedSurface(object):
     def __init__(self, in_dict):
         required_params = ['r', 'd', 'atoms_num', 'layers', 'light_lambda', 'atoms_row_max',
                            'M', 'sigma', 'sigma_back', 'Pt', 'atoms_area', 'D_t',
-                           'd_r_low', 'd_r_high', 'high', 'C_0', 'alpha']
+                           'd_r_low', 'd_r_high', 'high', 'C_0', 'alpha', 'rho_theta', 'P_paths']
         for name in required_params:
             if name in in_dict:
                 setattr(self, name, in_dict[name])
@@ -24,6 +24,9 @@ class StackedSurface(object):
 
         if self.M == 4:
             self.pos = [[0.25, 0.25], [0.25, -0.25], [-0.25, 0.25], [-0.25, -0.25]]
+        elif self.M == 8:
+            self.pos = [[0.25, 0.25], [0.25, -0.25], [-0.25, 0.25], [-0.25, -0.25],
+                        [0.25, 0.75], [0.25, -0.75], [-0.25, 0.75], [-0.25, -0.75]]
         elif self.M == 9:
             self.pos = [[0.5, 0.5], [0, 0.5], [-0.5, 0.5], [0.5, 0], [0, 0],
                         [-0.5, 0], [0.5, -0.5], [0, -0.5], [-0.5, -0.5]]
@@ -34,19 +37,23 @@ class StackedSurface(object):
                 self.pos.append([a / 2, 0])
         self.w = self.get_weight_between_layers()
         self.w0 = self.get_weight_first_layer()
+        self.RIS_loc = self.get_ris_loc()
 
         # Init
         self.P, self.phis, self.G = (torch.empty(self.M, dtype=torch.float),
                                      [torch.empty(self.atoms_num, dtype=torch.cfloat)] * self.layers,
                                      torch.empty(self.M, self.atoms_num, dtype=torch.cfloat))
         self.R_Tx = torch.from_numpy(sqrtm(self.get_related_matrix(self.atoms_num))).to(torch.cfloat)
-        self.Releigh_G = None
         self.pl = None
+        self.theta_xy = None
+        self.theta_z = None
+        self.path_gain = None
         self._opt = None
         self._rng_np = np.random.default_rng(42)
         self._rng_channel = torch.Generator()
         self._rng_noise = torch.Generator()
         # self.reset_exp()
+        self.optimizer = in_dict['optimizer']
         self.set_optimizer(in_dict['optimizer'])
         if in_dict['ref_signal'] == 'DFT':
             self.ref_signal = self.get_DFT_matrix()
@@ -62,7 +69,7 @@ class StackedSurface(object):
     def init_stack_ris_coef(self):
         phis = []
         for _ in range(self.layers):
-            phi = np.random.rand(self.atoms_num) * 2 * np.pi
+            phi = self._rng_np.random(self.atoms_num) * 2 * np.pi
             phi = np.exp(1j * phi)
             phi = torch.from_numpy(phi).to(torch.cfloat)
             phis.append(phi)
@@ -131,7 +138,6 @@ class StackedSurface(object):
     def get_index_of_atom(self, n):
         return np.array([ceil((n + 1) / self.atoms_row_max), n % self.atoms_row_max + 1])
 
-
     def get_related_matrix(self, num):
         R = np.zeros((num, num))
         for i in range(num):
@@ -148,31 +154,110 @@ class StackedSurface(object):
                 R[i, j] = temp
         return R
 
+    def get_ris_loc(self):
+        w = torch.zeros(self.atoms_num, 3, dtype=torch.float)
+        for i in range(self.atoms_num):
+            a = self.get_index_of_atom(i)
+            w[i, 1] = (a[0] - (self.atoms_row_max + 1) / 2)
+            w[i, 2] = (a[1] - (self.atoms_row_max + 1) / 2)
+        return w
+
+    def get_array_response_batch(self, theta_xy, theta_z):
+        """
+        Compute array response for batch of angles.
+        theta_xy, theta_z: shape (batch,)
+        """
+        # Compute wave vectors for all angles
+        k_vectors = torch.stack([
+            torch.sin(theta_z) * torch.cos(theta_xy),
+            torch.sin(theta_z) * torch.sin(theta_xy),
+            torch.cos(theta_z)
+        ], dim=1) * np.pi  # shape (batch, 3)
+        # Compute phase: (batch, M)
+        phase = k_vectors @ self.RIS_loc.T
+        return torch.exp(1j * phase)  # shape (batch, atoms)
+
+    # def reset_G(self):
+    #     self.pl = get_path_loss(self.M, self.d_r_low, self.d_r_high, self.high,
+    #                             self.C_0, self.alpha, self.D_t, self.light_lambda, self._rng_np)
+    #     self.pl = np.diag(np.sqrt(self.pl)) * 1e6
+    #     self.pl = torch.from_numpy(self.pl).to(torch.cfloat)
+    #     self.Releigh_G = torch.randn(
+    #         (self.M, self.atoms_num),
+    #         dtype=torch.cfloat,
+    #         generator=self._rng_channel
+    #     )
+    #     self.G = self.pl @ self.Releigh_G @ self.R_Tx
+    #
+    # def render_G(self):
+    #     new_G = torch.randn(
+    #         (self.M, self.atoms_num),
+    #         dtype=torch.cfloat,
+    #         generator=self._rng_channel
+    #     )
+    #     self.Releigh_G = self.Releigh_G * self.rho + new_G * self.sqrt_one_minus_rho2
+    #     self.G = self.pl @ self.Releigh_G @ self.R_Tx
+
     def reset_G(self):
+        # 大尺度衰落保持不变
         self.pl = get_path_loss(self.M, self.d_r_low, self.d_r_high, self.high,
-                                self.C_0, self.alpha, self.D_t, self.light_lambda)
+                                self.C_0, self.alpha, self.D_t, self.light_lambda, self._rng_np)
         self.pl = np.diag(np.sqrt(self.pl)) * 1e6
         self.pl = torch.from_numpy(self.pl).to(torch.cfloat)
-        self.Releigh_G = torch.randn(
-            (self.M, self.atoms_num),
-            dtype=torch.cfloat,
-            generator=self._rng_channel
+
+        # 初始化多径角度
+        self.theta_xy = torch.tensor(
+            self._rng_np.uniform(-np.pi * 2 / 3, np.pi * 2 / 3, size=(self.M * self.P_paths,)),
+            dtype=torch.float32
         )
-        self.G = self.pl @ self.Releigh_G @ self.R_Tx
+        self.theta_z = torch.tensor(
+            self._rng_np.uniform(np.pi / 6, np.pi, size=(self.M * self.P_paths,)),
+            dtype=torch.float32
+        )
+        A = self.get_array_response_batch(self.theta_xy, self.theta_z).view(self.M, self.P_paths, self.atoms_num)
+
+        # 初始化多径增益
+        self.path_gain = torch.randn((self.M, self.P_paths, 1), dtype=torch.cfloat,
+                                 generator=self._rng_channel) / np.sqrt(self.P_paths)
+
+        # 合成 RIS-UE 信道
+        H_RIS_UE = torch.sum(self.path_gain * A, dim=1)
+        self.G = self.pl @ H_RIS_UE
 
     def render_G(self):
-        new_G = torch.randn(
-            (self.M, self.atoms_num),
-            dtype=torch.cfloat,
-            generator=self._rng_channel
+        # 角度微扰，模拟慢速运动
+        delta_xy = torch.tensor(
+            self._rng_np.normal(0, self.rho_theta, size=(self.atoms_num, self.P_paths)),
+            dtype=torch.float32
         )
-        self.Releigh_G = self.Releigh_G * self.rho + new_G * self.sqrt_one_minus_rho2
-        self.G = self.pl @ self.Releigh_G @ self.R_Tx
+        delta_z = torch.tensor(
+            self._rng_np.normal(0, self.rho_theta, size=(self.atoms_num, self.P_paths)),
+            dtype=torch.float32
+        )
+
+        # 更新角度并限制范围
+        self.theta_xy = torch.clamp(self.theta_xy + delta_xy, -np.pi * 2 / 3, np.pi * 2 / 3)
+        self.theta_z = torch.clamp(self.theta_z + delta_z, np.pi / 6, np.pi)
+
+        # 重新计算阵列响应
+        A = self.get_array_response_batch(self.theta_xy, self.theta_z).view(self.M, self.P_paths, self.atoms_num)
+
+        # 更新多径增益 (时间相关性)
+        alpha_new = (self.rho * self.path_gain +
+                     self.sqrt_one_minus_rho2 * torch.randn((self.atoms_num, self.P_paths, 1),
+                                                            dtype=torch.cfloat,
+                                                            generator=self._rng_channel))
+        self.path_gain = alpha_new
+
+        # 合成 RIS-UE 信道
+        H_RIS_UE = torch.sum(self.path_gain * A, dim=1)
+        self.G = self.pl @ H_RIS_UE
 
     def reset_exp(self, seed=42):
         self._rng_np = np.random.default_rng(seed)
         self._rng_channel.manual_seed(seed)
         self._rng_noise.manual_seed(seed)
+        # np.random.seed(seed)
         self.P = torch.ones(self.M,) * (self.Pt / self.M)
         self.phis = self.init_stack_ris_coef()
         self.reset_G()
@@ -241,7 +326,8 @@ class StackedSurface(object):
     def calc_pinv(self, start_signal, all_weights):
         all_signals = []
         for i in range(self.layers):
-            signal = all_weights[i] @ start_signal
+            weight_inv = torch.linalg.pinv(all_weights[i])
+            signal = weight_inv.T @ start_signal
             all_signals.append(signal)
         return all_signals
 
@@ -262,8 +348,10 @@ class StackedSurface(object):
         return P_grad, phis_grad
 
     def update_P(self, P):
-        P_power = torch.sum(P.relu_())
-        return P * (self.Pt / (P_power + 1e-12))
+        P = torch.clamp(P, min=1e-3)
+        P_sum = torch.sum(P)
+        P = P * (self.Pt / (P_sum + 1e-12))
+        return P
 
     @staticmethod
     def update_phi(phi):
@@ -298,50 +386,72 @@ class StackedSurface(object):
 
     def save_state(self, path: str):
         """
-        保存当前仿真状态（含 RNG 状态）。
-        - P, phis, G, Releigh_G, pl, R_Tx, w, w0
-        - 独立的 numpy / torch 生成器状态（_rng_np/_rng_channel/_rng_noise）
-        - 基本构造配置（用于必要时恢复）
+        保存当前仿真状态（含 RNG 和优化器状态）。
+        - 配置：核心几何/物理/优化器/参考信号等
+        - 状态：P, phis, G, pl, R_Tx, w, w0, theta_xy, theta_z, path_gain, RIS_loc (+ 兼容 Releigh_G)
+        - RNG：独立 numpy/torch 生成器状态
         """
+        import os, torch, numpy as np
         os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
 
-        # 收集配置（便于跨进程/会话恢复）
+        # ---- 配置打包 ----
         cfg_keys = [
             'r', 'd', 'atoms_num', 'layers', 'light_lambda', 'atoms_row_max', 'M',
             'sigma', 'sigma_back', 'Pt', 'atoms_area', 'D_t', 'd_r_low', 'd_r_high',
-            'high', 'C_0', 'alpha'
+            'high', 'C_0', 'alpha', 'rho_theta', 'P_paths', 'optimizer'
         ]
         cfg = {k: getattr(self, k) for k in cfg_keys if hasattr(self, k)}
         cfg['rho'] = getattr(self, 'rho', 1)
-        # 记录 ref_signal 的类型（DFT / identity），便于重建
-        cfg['ref_signal'] = 'DFT' if torch.allclose(self.get_DFT_matrix(), self.ref_signal) else 'identity'
 
+        # ref_signal 标记
+        try:
+            is_dft = torch.allclose(self.get_DFT_matrix(), self.ref_signal)
+        except Exception:
+            is_dft = False
+        cfg['ref_signal'] = 'DFT' if is_dft else 'identity'
+
+        # 统一搬 CPU
+        def to_cpu(x):
+            if isinstance(x, torch.Tensor):
+                return x.detach().cpu()
+            return x
+
+        # ---- 状态打包 ----
         state = {
-            "P": self.P,
-            "phis": self.phis,
-            "G": self.G,
-            "Releigh_G": self.Releigh_G,
-            "pl": self.pl,
-            "R_Tx": self.R_Tx,
-            "w": self.w,
-            "w0": self.w0,
+            "P": to_cpu(getattr(self, "P", None)),
+            "phis": [to_cpu(p) for p in getattr(self, "phis", [])] if getattr(self, "phis", None) is not None else None,
+            "G": to_cpu(getattr(self, "G", None)),
+            "pl": to_cpu(getattr(self, "pl", None)),
+            "R_Tx": to_cpu(getattr(self, "R_Tx", None)),
+            "w": to_cpu(getattr(self, "w", None)),
+            "w0": to_cpu(getattr(self, "w0", None)),
+            "theta_xy": to_cpu(getattr(self, "theta_xy", None)),
+            "theta_z": to_cpu(getattr(self, "theta_z", None)),
+            "path_gain": to_cpu(getattr(self, "path_gain", None)),
+            "RIS_loc": to_cpu(getattr(self, "RIS_loc", None)),
         }
+        # 兼容：若类里仍存在 Releigh_G，则一并保存
+        if hasattr(self, "Releigh_G"):
+            state["Releigh_G"] = to_cpu(getattr(self, "Releigh_G"))
 
-        # RNG 状态
+        # ---- RNG 状态 ----
         rng_pkg = {
             "np_bitgen_type": (type(self._rng_np.bit_generator).__name__ if getattr(self, "_rng_np", None) else None),
             "np_state": (self._rng_np.bit_generator.state if getattr(self, "_rng_np", None) else None),
             "torch_channel_state": (self._rng_channel.get_state() if getattr(self, "_rng_channel", None) else None),
             "torch_noise_state": (self._rng_noise.get_state() if getattr(self, "_rng_noise", None) else None),
+            # 可选：保存 seed（若有）
+            "seed": getattr(self, "seed", None),
         }
 
         pkg = {
-            "version": 1,
+            "version": 2,  # 升级版本号，表示包含 rho_theta/P_paths/angles/paths 等
             "config": cfg,
             "state": state,
             "rng": rng_pkg,
             "optimizer_state": (
-                self._opt.state_dict() if getattr(self, "_opt", None) and hasattr(self._opt, "state_dict") else None),
+                self._opt.state_dict() if getattr(self, "_opt", None) and hasattr(self._opt, "state_dict") else None
+            ),
         }
         torch.save(pkg, path)
 
@@ -349,12 +459,13 @@ class StackedSurface(object):
     def load_state(cls, path: str, map_location: str | None = None,
                    override_in_dict: dict | None = None, strict: bool = True):
         """
-        读取并恢复仿真状态（含 RNG）。
+        读取并恢复仿真状态（含 RNG / 优化器）。
         - map_location: 传 'cpu' 可强制加载到 CPU
-        - override_in_dict: 用来覆盖保存时的配置（比如你想换一两个参数）
-        - strict: 若维度或关键配置不匹配，是否抛错
+        - override_in_dict: 覆盖部分配置（例如替换 sigma 等）
+        - strict: 关键 shape 不匹配时是否抛错
         返回：恢复好的 StackedSurface 实例
         """
+        import torch, numpy as np
         pkg = torch.load(path, map_location=map_location or 'cpu')
         if "config" not in pkg or "state" not in pkg:
             raise RuntimeError("checkpoint 缺少必要字段(config/state)")
@@ -364,38 +475,74 @@ class StackedSurface(object):
         if override_in_dict:
             load_cfg.update(override_in_dict)
 
-        # 构造实例（按保存的配置/或覆盖后的配置）
+        # 构造实例
         obj = cls(load_cfg)
 
-        # 恢复张量状态
+        # ---- 恢复张量/状态 ----
         S = pkg["state"]
-        obj.P = S["P"].to(dtype=torch.float32)  # P 是实数
-        obj.phis = [t.to(dtype=torch.cfloat) for t in S["phis"]]
-        obj.G = S["G"].to(dtype=torch.cfloat)
-        obj.Releigh_G = S["Releigh_G"].to(dtype=torch.cfloat)
-        obj.pl = S["pl"].to(dtype=torch.cfloat)
-        obj.R_Tx = S["R_Tx"].to(dtype=torch.cfloat)
-        obj.w = S.get("w", obj.get_weight_between_layers()).to(dtype=torch.cfloat)
-        obj.w0 = S.get("w0", obj.get_weight_first_layer()).to(dtype=torch.cfloat)
 
-        # 检查维度一致性（必要时）
+        # 基础张量
+        if S.get("P") is not None:
+            obj.P = S["P"].to(dtype=torch.float32)
+        if S.get("phis") is not None:
+            obj.phis = [t.to(dtype=torch.cfloat) for t in S["phis"]]
+        if S.get("G") is not None:
+            obj.G = S["G"].to(dtype=torch.cfloat)
+        if S.get("pl") is not None:
+            obj.pl = S["pl"].to(dtype=torch.cfloat)
+        if S.get("R_Tx") is not None:
+            obj.R_Tx = S["R_Tx"].to(dtype=torch.cfloat)
+        if S.get("w") is not None:
+            obj.w = S["w"].to(dtype=torch.cfloat)
+        else:
+            obj.w = obj.get_weight_between_layers()
+        if S.get("w0") is not None:
+            obj.w0 = S["w0"].to(dtype=torch.cfloat)
+        else:
+            obj.w0 = obj.get_weight_first_layer()
+
+        # 角度/路径/位置（保持原 dtype，若是张量则按实数/复数合理化）
+        if S.get("theta_xy") is not None:
+            obj.theta_xy = S["theta_xy"].to(dtype=torch.float32) if isinstance(S["theta_xy"], torch.Tensor) else S[
+                "theta_xy"]
+        if S.get("theta_z") is not None:
+            obj.theta_z = S["theta_z"].to(dtype=torch.float32) if isinstance(S["theta_z"], torch.Tensor) else S[
+                "theta_z"]
+        if S.get("path_gain") is not None:
+            # path_gain 可能为复数张量
+            if isinstance(S["path_gain"], torch.Tensor):
+                obj.path_gain = S["path_gain"].to(
+                    dtype=torch.cfloat if torch.is_complex(S["path_gain"]) else torch.float32)
+            else:
+                obj.path_gain = S["path_gain"]
+        if S.get("RIS_loc") is not None:
+            obj.RIS_loc = S["RIS_loc"]
+
+        # 兼容：Releigh_G 若存在则恢复
+        if S.get("Releigh_G") is not None:
+            obj.Releigh_G = S["Releigh_G"].to(dtype=torch.cfloat)
+
+        # ---- 形状检查（在 strict=True 时）----
         def _shape(x):
             return tuple(x.shape) if isinstance(x, torch.Tensor) else None
 
         expect = {
             "P": (obj.M,),
             "G": (obj.M, obj.atoms_num),
-            "Releigh_G": (obj.M, obj.atoms_num),
             "pl": (obj.M, obj.M),
             "R_Tx": (obj.atoms_num, obj.atoms_num),
+            "w": (obj.atoms_num, obj.atoms_num),
+            "w0": (obj.atoms_num, obj.M),
         }
         for k, shp in expect.items():
-            if k in S and _shape(getattr(obj, k)) != shp and strict:
+            if S.get(k) is not None and _shape(getattr(obj, k)) != shp and strict:
                 raise ValueError(f"shape mismatch for {k}: {_shape(getattr(obj, k))} vs expected {shp}")
 
+        # ---- RNG 恢复 ----
         R = pkg.get("rng", {})
         obj.seed = R.get("seed", None)
 
+        # numpy 独立 RNG
         if R.get("np_state") is not None:
             bitgen_name = R.get("np_bitgen_type", "PCG64")
             try:
@@ -407,6 +554,7 @@ class StackedSurface(object):
         else:
             obj._rng_np = np.random.default_rng(int(obj.seed) if obj.seed is not None else 42)
 
+        # 两个 torch 独立 RNG
         obj._rng_channel = torch.Generator()
         if R.get("torch_channel_state") is not None:
             obj._rng_channel.set_state(R["torch_channel_state"])
@@ -419,6 +567,7 @@ class StackedSurface(object):
         else:
             obj._rng_noise.manual_seed(int(obj.seed) + 2000 if obj.seed is not None else 2000)
 
+        # ---- 优化器状态 ----
         try:
             if pkg.get("optimizer_state") and getattr(obj, "_opt", None) and hasattr(obj._opt, "load_state_dict"):
                 obj._opt.load_state_dict(pkg["optimizer_state"])
@@ -426,3 +575,4 @@ class StackedSurface(object):
             pass
 
         return obj
+

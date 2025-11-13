@@ -22,17 +22,19 @@ class StackSurfaceConfig:
     ref_signal: str = 'DFT'
 
     # Grad method
-    optimizer_name: str = 'momentum'
-    penalty_weight: float = 0
-    UE_max_power: float = 0.05
-    UE_alpha: float = 0.5
+    optimizer_name: str = 'sgd'  # 使用最简单的 SGD（即 vanilla gradient descent）
+    penalty_weight: float = 10
+    UE_max_power: float = 0.1
+    UE_alpha: float = 0.1
     calc_grad_proj: bool = False
     M: int = 4
     rho: float = 1.0  # Channel correlation for time-varying experiments (default: static)
+    rho_theta: float = 0.0
+    P_paths: int = 3
 
     # Running
     dry_run: bool = True
-    WMSE: bool = True
+    WMSE: bool = False
     UE_ZF: bool = True
     num_iter: int = 10
     num_exp: int = 10
@@ -57,9 +59,16 @@ class StackSurfaceConfig:
         self.r = self.light_lambda / 2
         self.d = self.D_t / self.layers
         self.Pt = 10 ** (self.Pt_dbm / 10) / 1000  # transmit power (W)
-        self.optimizer = {'name': self.optimizer_name, 'lr':0.8}
+        
+        # 优化器配置：显式支持 lr_P 和 lr_phi 两个独立学习率
+        self.optimizer = {
+            'name': self.optimizer_name, 
+            'lr_phi': 0.8,   # phi 的学习率
+            'lr_P': 0.08     # P 的学习率
+        }
+        
         name = self.optimizer_name.lower()
-        if name in ["momentum", "sgdm", "nesterov", "nAG"]:
+        if name in ["momentum", "sgdm", "nesterov", "nag"]:
             self.optimizer['momentum'] = 0.9
         elif name == "rmsprop":
             self.optimizer.update({'beta': 0.9, 'eps': 1e-8, 'weight_decay': 0.0})
