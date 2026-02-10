@@ -149,9 +149,9 @@ if __name__ == '__main__':
 
     # 方式6：组合参数 + 调试模式
     main(params, 'debug_test',
-         lr_P=0.05,
-         lr_phi=10, # 不用proj的时候大约要改成1/10
+         lr_P=0.,
+         lr_phi=0.1, # 不用proj的时候大约要改成1/10
          alpha=0.05,
-         use_projection=True,
-         use_UE_ZF=True,
+         use_projection=False,
+         use_UE_ZF=False,
          debug=True)

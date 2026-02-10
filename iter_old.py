@@ -134,16 +134,17 @@ def iter_BS_ZF(sim: StackedSurface,
 
     # ---- debug 输出（摘要：按用户聚合）----
     if debug:
-        sig_sum = signal_power.sum(dim=1)
-        inf_sum = inf_power
+        # 按时间聚合，得到每个用户的总功率
+        sig_sum = signal_power  # (M,)
+        inf_sum = inf_power  # (M,)
 
-        def _summ(v):
+        def _summ(v):  # min / mean / max 简明摘要
             return float(v.min().item()), float(v.mean().item()), float(v.max().item())
 
         smin, smean, smax = _summ(sig_sum)
         imin, imean, imax = _summ(inf_sum)
-        print(f"[iter_BS_ZF][debug] signal_power(sum_T) min/mean/max = {smin:.3e}/{smean:.3e}/{smax:.3e}")
-        print(f"[iter_BS_ZF][debug]   inf_power(sum_T) min/mean/max = {imin:.3e}/{imean:.3e}/{imax:.3e}")
+        print(f"[iter_UE_ZF][debug] signal_power(sum_T) min/mean/max = {smin:.3e}/{smean:.3e}/{smax:.3e}")
+        print(f"[iter_UE_ZF][debug]   inf_power(sum_T) min/mean/max = {imin:.3e}/{imean:.3e}/{imax:.3e}")
 
     # 仅评估
     if only_eval:
@@ -156,13 +157,6 @@ def iter_BS_ZF(sim: StackedSurface,
     amp = torch.where(UE_max_power > transmit_pow, 1, torch.sqrt(UE_max_power / transmit_pow))
     raw_grad = sim.ref_signal / noisy_signal
     loss1 = torch.log(torch.sum(sig2, dim=1, keepdim=True)).sum()
-    print(loss1)
-
-    # ---- debug: 输出 raw_grad 的能量 ----
-    if debug:
-        raw_grad_energy = (raw_grad.real ** 2 + raw_grad.imag ** 2).mean().item()
-        raw_grad_max = (raw_grad.real ** 2 + raw_grad.imag ** 2).max().item()
-        print(f"[iter_BS_ZF][debug] raw_grad_energy(mean)={raw_grad_energy:.6e}, max={raw_grad_max:.6e}")
 
     # backprop
     back_signal = amp * raw_grad.conj()
@@ -187,6 +181,7 @@ def iter_BS_ZF(sim: StackedSurface,
     all_phi_grads = []
     for bs, fs, ps in zip(all_back_signals, all_forward_signals, all_phi_pen):
         fs = fs - ps
+        print(torch.mean(fs.real * fs.real + fs.imag * fs.imag), torch.mean(ps.real * ps.real + ps.imag * ps.imag))
         all_phi_grads.append(torch.sum(bs * fs.conj(), dim=1))
 
     # ---- debug: 输出 P 梯度和 phi 梯度的能量 ----

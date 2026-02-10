@@ -5,7 +5,7 @@ import numpy as np
 class StackSurfaceConfig:
     """Configuration for stacked surfaces setup."""
     atoms_num: int = 49
-    layers: int = 4
+    layers: int = 2
     light_frequency: float = 28e9  # Hz, frequency of EM
     Pt_dbm: float = 20  # transmit power in dBm
     C_0: float = -35  # dB
@@ -23,7 +23,7 @@ class StackSurfaceConfig:
 
     # Grad method
     optimizer_name: str = 'sgd'  # 使用最简单的 SGD（即 vanilla gradient descent）
-    penalty_weight: float = 10
+    penalty_weight: float = 1 # 10 for UE-ZF
     UE_max_power: float = 0.1
     UE_alpha: float = 0.1
     calc_grad_proj: bool = False
@@ -36,7 +36,7 @@ class StackSurfaceConfig:
     dry_run: bool = True
     WMSE: bool = False
     UE_ZF: bool = True
-    num_iter: int = 10
+    num_iter: int = 50
     num_exp: int = 10
 
 
@@ -54,7 +54,7 @@ class StackSurfaceConfig:
         # Derived calculations
         self.atoms_row_max = np.sqrt(self.atoms_num)
         self.light_lambda = 3e8 / self.light_frequency
-        self.D_t = 5 * self.light_lambda
+        self.D_t = 20 * self.light_lambda
         self.atoms_area = np.square(self.light_lambda) / 4
         self.r = self.light_lambda / 2
         self.d = self.D_t / self.layers
