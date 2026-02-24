@@ -38,6 +38,8 @@ def run_trial(method: str, base_params: StackSurfaceConfig, seed: int, n_iter: i
               ratio_target: float, ratio_smooth: float,
               lr_scale: float,
               lr_p_phi_ratio: float,
+              layers: int,
+              dt_over_lambda: float,
               alpha_base: float, alpha_target_back: float, alpha_exp: float,
               penalty_init: float,
               penalty_min: float = 1e-4,
@@ -46,6 +48,10 @@ def run_trial(method: str, base_params: StackSurfaceConfig, seed: int, n_iter: i
               alpha_max: float = 10.0):
     params_dict = asdict(base_params)
     params_dict["optimizer"] = dict(params_dict["optimizer"])
+    params_dict["layers"] = int(layers)
+    params_dict["D_t"] = float(dt_over_lambda) * float(params_dict["light_lambda"])
+    params_dict["d"] = float(params_dict["D_t"]) / float(params_dict["layers"])
+
     ratio = max(float(lr_p_phi_ratio), 1e-8)
     ratio_sqrt = np.sqrt(ratio)
     params_dict["optimizer"]["lr_P"] *= lr_scale * ratio_sqrt
@@ -121,6 +127,8 @@ def build_grid(args):
         args.ratio_smooth,
         args.lr_scale,
         args.lr_p_phi_ratio,
+        args.layers,
+        args.dt_over_lambda,
         args.alpha_base,
         args.alpha_target_back,
         args.alpha_exp,
@@ -128,7 +136,7 @@ def build_grid(args):
     ))
 
 
-def make_config_key(method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio,
+def make_config_key(method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio, layers, dt_over_lambda,
                     alpha_base, alpha_target_back, alpha_exp, penalty_init):
     return (
         method,
@@ -136,6 +144,8 @@ def make_config_key(method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio
         float(ratio_smooth),
         float(lr_scale),
         float(lr_p_phi_ratio),
+        int(layers),
+        float(dt_over_lambda),
         float(alpha_base),
         float(alpha_target_back),
         float(alpha_exp),
@@ -148,7 +158,8 @@ def aggregate_trials(trials):
     for row in trials:
         key = make_config_key(
             row["method"], row["ratio_target"], row["ratio_smooth"], row["lr_scale"],
-            row["lr_p_phi_ratio"], row["alpha_base"], row["alpha_target_back"], row["alpha_exp"], row["penalty_init"],
+            row["lr_p_phi_ratio"], row["layers"], row["dt_over_lambda"],
+            row["alpha_base"], row["alpha_target_back"], row["alpha_exp"], row["penalty_init"],
         )
         grouped.setdefault(key, []).append(row)
 
@@ -163,10 +174,12 @@ def aggregate_trials(trials):
             "ratio_smooth": key[2],
             "lr_scale": key[3],
             "lr_p_phi_ratio": key[4],
-            "alpha_base": key[5],
-            "alpha_target_back": key[6],
-            "alpha_exp": key[7],
-            "penalty_init": key[8],
+            "layers": key[5],
+            "dt_over_lambda": key[6],
+            "alpha_base": key[7],
+            "alpha_target_back": key[8],
+            "alpha_exp": key[9],
+            "penalty_init": key[10],
             "seed_count": len(rows),
             "avg_rate_mean": float(mean(avg_rates)),
             "avg_rate_std": float(pstdev(avg_rates)) if len(avg_rates) > 1 else 0.0,
@@ -194,6 +207,9 @@ def main():
     parser.add_argument("--lr-scale", nargs="+", type=float, default=[0.3, 1.0, 2.0])
     parser.add_argument("--lr-p-phi-ratio", nargs="+", type=float, default=[0.5, 1.0, 2.0],
                         help="Relative ratio of lr_P/lr_phi. Implemented as lr_P*=sqrt(r), lr_phi/=sqrt(r).")
+    parser.add_argument("--layers", nargs="+", type=int, default=[5])
+    parser.add_argument("--dt-over-lambda", nargs="+", type=float, default=[20.0],
+                        help="Scan D_t/self.light_lambda via D_t = ratio * light_lambda.")
     parser.add_argument("--alpha-base", nargs="+", type=float, default=[0.03, 0.1, 0.3])
     parser.add_argument("--alpha-target-back", nargs="+", type=float, default=[1e-4, 1e-3, 1e-2])
     parser.add_argument("--alpha-exp", nargs="+", type=float, default=[0.2, 0.5])
@@ -207,9 +223,9 @@ def main():
     grid = build_grid(args)
 
     results = []
-    print(f"Run sweep with {len(seeds)} seeds: {seeds[:5]}{'...' if len(seeds) > 5 else ''}")
+    print(f"Start sweep: seeds={len(seeds)}, configs={len(grid)}")
     for seed in seeds:
-        for (method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio,
+        for (method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio, layers, dt_over_lambda,
              alpha_base, alpha_target_back, alpha_exp, penalty_init) in grid:
             trial = run_trial(
                 method=method,
@@ -220,6 +236,8 @@ def main():
                 ratio_smooth=ratio_smooth,
                 lr_scale=lr_scale,
                 lr_p_phi_ratio=lr_p_phi_ratio,
+                layers=layers,
+                dt_over_lambda=dt_over_lambda,
                 alpha_base=alpha_base,
                 alpha_target_back=alpha_target_back,
                 alpha_exp=alpha_exp,
@@ -230,16 +248,14 @@ def main():
                 "ratio_smooth": ratio_smooth,
                 "lr_scale": lr_scale,
                 "lr_p_phi_ratio": lr_p_phi_ratio,
+                "layers": layers,
+                "dt_over_lambda": dt_over_lambda,
                 "alpha_base": alpha_base,
                 "alpha_target_back": alpha_target_back,
                 "alpha_exp": alpha_exp,
                 "penalty_init": penalty_init,
             })
             results.append(trial)
-            print(
-                f"seed={seed} method={method} final={trial['final_rate']:.4f} avg={trial['avg_rate']:.4f} "
-                f"lr_scale={lr_scale} lrP/lrPhi={lr_p_phi_ratio}"
-            )
 
     results = sorted(results, key=lambda x: x["avg_rate"], reverse=True)
     aggregate = aggregate_trials(results)
@@ -248,20 +264,12 @@ def main():
     out_payload = {
         "seeds": seeds,
         "seed_count": len(seeds),
+        "config_count": len(grid),
         "per_seed_trials": results,
         "aggregate_by_config": aggregate,
     }
     out_path.write_text(json.dumps(out_payload, indent=2, ensure_ascii=False))
-
-    print("\nTop-10 by avg_rate_mean (aggregated over seeds):")
-    for row in aggregate[:10]:
-        print(
-            f"{row['method']:8s} avg={row['avg_rate_mean']:.4f}±{row['avg_rate_std']:.4f} "
-            f"final={row['final_rate_mean']:.4f}±{row['final_rate_std']:.4f} seeds={row['seed_count']} "
-            f"ratio_t={row['ratio_target']} lr_scale={row['lr_scale']} lrP/lrPhi={row['lr_p_phi_ratio']} "
-            f"a_base={row['alpha_base']} a_tgt={row['alpha_target_back']} a_exp={row['alpha_exp']} "
-            f"pen0={row['penalty_init']}"
-        )
+    print(f"Sweep done. Saved JSON to: {out_path}")
 
 
 if __name__ == "__main__":
