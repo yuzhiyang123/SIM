@@ -36,12 +36,12 @@ def run_static_channel_experiment(params, num_iter=100, seed=42):
     print("=" * 70)
 
     methods = {
-        'UE-ZF': (iter_UE_ZF, {'calc_grad_proj': False}),
-        'UE-ZF (proj)': (iter_UE_ZF, {'calc_grad_proj': True}),
-        'BS-ZF': (iter_BS_ZF, {'calc_grad_proj': False}),
-        'MRT': (lambda sim, *args, **kw: iter_baseline(sim, 'MRT'), {}),
-        'ZF': (lambda sim, *args, **kw: iter_baseline(sim, 'ZF'), {}),
-        'MMSE': (lambda sim, *args, **kw: iter_baseline(sim, 'MMSE'), {}),
+        'UE-ZF': (iter_UE_ZF, {'calc_grad_proj': False, 'debug': True}),
+        'UE-ZF (proj)': (iter_UE_ZF, {'calc_grad_proj': True, 'debug': True}),
+        #'BS-ZF': (iter_BS_ZF, {'calc_grad_proj': False, 'debug': True}),
+        # 'MRT': (lambda sim, *args, **kw: iter_baseline(sim, 'MRT'), {}),
+        # 'ZF': (lambda sim, *args, **kw: iter_baseline(sim, 'ZF'), {}),
+        # 'MMSE': (lambda sim, *args, **kw: iter_baseline(sim, 'MMSE'), {}),
     }
 
     results = {}
@@ -209,7 +209,8 @@ def print_summary_table(static_results, timevarying_results):
 if __name__ == '__main__':
     # Setup parameters
     params = StackSurfaceConfig()
-    params.optimizer = {'name': 'momentum', 'lr': 0.8, 'momentum': 0.9}
+    # params.optimizer = {'name': 'momentum', 'lr_phi': 1000000, 'lr_P': 0.0, 'momentum': 0.9}
+    params.optimizer = {'name': 'sgd', 'lr_phi': 5, 'lr_P': 0.0}
     params.rho = 0.95  # Channel correlation for time-varying experiment
 
     print("Configuration:")
@@ -220,10 +221,10 @@ if __name__ == '__main__':
     print(f"  Channel correlation: rho = {params.rho}")
 
     # Run experiments
-    static_results = run_static_channel_experiment(params, num_iter=100, seed=42)
-    timevarying_results = run_timevarying_channel_experiment(
-        params, num_iter=200, channel_update_interval=20, seed=42
-    )
+    static_results = run_static_channel_experiment(params, num_iter=10, seed=42)
+    # timevarying_results = run_timevarying_channel_experiment(
+    #     params, num_iter=200, channel_update_interval=20, seed=42
+    # )
 
     # Generate plots
     plot_results(static_results, timevarying_results)

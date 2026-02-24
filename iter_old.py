@@ -52,11 +52,12 @@ def iter_UE_ZF(sim: StackedSurface,
 
         def _summ(v):  # min / mean / max 简明摘要
             return float(v.min().item()), float(v.mean().item()), float(v.max().item())
+        print(sig_sum, inf_sum)
 
-        smin, smean, smax = _summ(sig_sum)
-        imin, imean, imax = _summ(inf_sum)
-        print(f"[iter_UE_ZF][debug] signal_power(sum_T) min/mean/max = {smin:.3e}/{smean:.3e}/{smax:.3e}")
-        print(f"[iter_UE_ZF][debug]   inf_power(sum_T) min/mean/max = {imin:.3e}/{imean:.3e}/{imax:.3e}")
+        # smin, smean, smax = _summ(sig_sum)
+        # imin, imean, imax = _summ(inf_sum)
+        # print(f"[iter_UE_ZF][debug] signal_power(sum_T) min/mean/max = {smin:.3e}/{smean:.3e}/{smax:.3e}")
+        # print(f"[iter_UE_ZF][debug]   inf_power(sum_T) min/mean/max = {imin:.3e}/{imean:.3e}/{imax:.3e}")
 
     # 仅评估：不做任何梯度/反传
     if only_eval:
@@ -79,6 +80,7 @@ def iter_UE_ZF(sim: StackedSurface,
         raw_grad1_energy = (grad1.real ** 2 + grad1.imag ** 2).mean().item()
         raw_grad2_energy = (grad2.real ** 2 + grad2.imag ** 2).mean().item()
         print(f"[iter_UE_ZF][debug] raw_grad_energy(main)={raw_grad1_energy:.6e}, pen={raw_grad2_energy:.6e}")
+        print("loss1:", loss1, "loss2: ", loss2)
 
     # 归一化/限幅
     raw_grad_pow = raw_grad.real ** 2 + raw_grad.imag ** 2
@@ -174,14 +176,14 @@ def iter_BS_ZF(sim: StackedSurface,
     # calculate forward signal (gradient)
     _, inf = decompose(back_received_signal, sim.ref_signal)
     loss2 = torch.sum(inf.real ** 2 + inf.imag ** 2)
-    print(loss1, loss2, loss1 - penalty_weight * loss2)
+    #print(loss1, loss2, loss1 - penalty_weight * loss2)
     grad_pen = inf @ sim.ref_signal * penalty_weight
     _, _, all_phi_pen, _ = sim.forward_transmission(grad_pen)
 
     all_phi_grads = []
     for bs, fs, ps in zip(all_back_signals, all_forward_signals, all_phi_pen):
         fs = fs - ps
-        print(torch.mean(fs.real * fs.real + fs.imag * fs.imag), torch.mean(ps.real * ps.real + ps.imag * ps.imag))
+        #print(torch.mean(fs.real * fs.real + fs.imag * fs.imag), torch.mean(ps.real * ps.real + ps.imag * ps.imag))
         all_phi_grads.append(torch.sum(bs * fs.conj(), dim=1))
 
     # ---- debug: 输出 P 梯度和 phi 梯度的能量 ----

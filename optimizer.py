@@ -23,6 +23,7 @@ class _SGD(_BaseOpt):
         for i in range(model.layers):
             phi_update = model.phis[i] + self.lr_phi * phis_grad[i]
             model.phis[i] = model.update_phi(phi_update)
+            print(torch.mean(model.phis[i].abs()))
 
 # --- SGD with Momentum ---
 class _Momentum(_BaseOpt):

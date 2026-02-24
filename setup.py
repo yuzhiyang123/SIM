@@ -4,8 +4,8 @@ import numpy as np
 @dataclass
 class StackSurfaceConfig:
     """Configuration for stacked surfaces setup."""
-    atoms_num: int = 49
-    layers: int = 2
+    atoms_num: int = 64
+    layers: int = 5
     light_frequency: float = 28e9  # Hz, frequency of EM
     Pt_dbm: float = 20  # transmit power in dBm
     C_0: float = -35  # dB
@@ -15,19 +15,19 @@ class StackSurfaceConfig:
     alpha: float = 3.5
     # sigma: float = 10 ** (-104 / 10) / 1000  # noise power -104 dBm
     # sigma_back: float = 10 ** (-104 / 10) / 1000  # noise power -104 dBm
-    sigma: float = 10 ** (-44 / 10) / 1000  # noise power -104 dBm
-    sigma_back: float = 10 ** (-44 / 10) / 1000  # noise power -104 dBm
-    # sigma: float = 0
-    # sigma_back: float = 0
+    # sigma: float = 10 ** (-44 / 10) / 1000  # noise power -104 dBm
+    # sigma_back: float = 10 ** (-44 / 10) / 1000  # noise power -104 dBm
+    sigma: float = 0
+    sigma_back: float = 0
     ref_signal: str = 'DFT'
 
     # Grad method
     optimizer_name: str = 'sgd'  # 使用最简单的 SGD（即 vanilla gradient descent）
-    penalty_weight: float = 1 # 10 for UE-ZF
+    penalty_weight: float = 50 # 10 for UE-ZF
     UE_max_power: float = 0.1
     UE_alpha: float = 0.1
     calc_grad_proj: bool = False
-    M: int = 4
+    M: int = 3
     rho: float = 1.0  # Channel correlation for time-varying experiments (default: static)
     rho_theta: float = 0.0
     P_paths: int = 3
@@ -36,7 +36,7 @@ class StackSurfaceConfig:
     dry_run: bool = True
     WMSE: bool = False
     UE_ZF: bool = True
-    num_iter: int = 50
+    num_iter: int = 10
     num_exp: int = 10
 
 

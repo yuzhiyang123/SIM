@@ -72,7 +72,9 @@ class StackedSurface(object):
             phi = self._rng_np.random(self.atoms_num) * 2 * np.pi
             phi = np.exp(1j * phi)
             phi = torch.from_numpy(phi).to(torch.cfloat)
-            phis.append(phi)
+            phi2 = self._rng_np.random(self.atoms_num)
+            phi2 = torch.from_numpy(phi2).to(torch.cfloat)
+            phis.append(phi*phi2)
         return phis
 
     def get_distance_atom_same_layer(self, a, b):
@@ -202,7 +204,7 @@ class StackedSurface(object):
         # 大尺度衰落保持不变
         self.pl = get_path_loss(self.M, self.d_r_low, self.d_r_high, self.high,
                                 self.C_0, self.alpha, self.D_t, self.light_lambda, self._rng_np)
-        self.pl = np.diag(np.sqrt(self.pl)) * 1e6
+        self.pl = np.diag(np.sqrt(self.pl)) * 1e8
         self.pl = torch.from_numpy(self.pl).to(torch.cfloat)
 
         # 初始化多径角度
