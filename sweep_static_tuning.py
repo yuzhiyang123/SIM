@@ -196,24 +196,24 @@ def aggregate_trials(trials):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--methods", nargs="+", default=["ue", "ue_proj", "bs"], choices=list(METHODS.keys()))
-    parser.add_argument("--iters", type=int, default=60)
+    parser.add_argument("--iters", type=int, default=10)
     parser.add_argument("--seeds", nargs="+", type=int, default=None,
                         help="Explicit seed list, e.g. --seeds 0 1 2 ... .")
     parser.add_argument("--num-seeds", type=int, default=20,
                         help="If --seeds is not given, use contiguous seeds [seed-start, seed-start+num-seeds).")
-    parser.add_argument("--seed-start", type=int, default=0)
-    parser.add_argument("--ratio-target", nargs="+", type=float, default=[0.2, 0.5, 1.0])
-    parser.add_argument("--ratio-smooth", nargs="+", type=float, default=[0.2])
-    parser.add_argument("--lr-scale", nargs="+", type=float, default=[0.3, 1.0, 2.0])
-    parser.add_argument("--lr-p-phi-ratio", nargs="+", type=float, default=[0.5, 1.0, 2.0],
+    parser.add_argument("--seed-start", type=int, default=42)
+    parser.add_argument("--ratio-target", nargs="+", type=float, default=[0.2,0.5,1.0])
+    parser.add_argument("--ratio-smooth", nargs="+", type=float, default=[0.2,0.5,1.0])
+    parser.add_argument("--lr-scale", nargs="+", type=float, default=[1.0, 2.0, 5.0])
+    parser.add_argument("--lr-p-phi-ratio", nargs="+", type=float, default=[0.25, 0.16, 0.09, 0.01],
                         help="Relative ratio of lr_P/lr_phi. Implemented as lr_P*=sqrt(r), lr_phi/=sqrt(r).")
-    parser.add_argument("--layers", nargs="+", type=int, default=[5])
-    parser.add_argument("--dt-over-lambda", nargs="+", type=float, default=[20.0],
+    parser.add_argument("--layers", nargs="+", type=int, default=[4, 5, 6])
+    parser.add_argument("--dt-over-lambda", nargs="+", type=float, default=[5.0, 10.0, 15.0, 20.0],
                         help="Scan D_t/self.light_lambda via D_t = ratio * light_lambda.")
-    parser.add_argument("--alpha-base", nargs="+", type=float, default=[0.03, 0.1, 0.3])
+    parser.add_argument("--alpha-base", nargs="+", type=float, default=[0.03, 0.1, 0.3, 1])
     parser.add_argument("--alpha-target-back", nargs="+", type=float, default=[1e-4, 1e-3, 1e-2])
     parser.add_argument("--alpha-exp", nargs="+", type=float, default=[0.2, 0.5])
-    parser.add_argument("--penalty-init", nargs="+", type=float, default=[10.0, 30.0, 50.0])
+    parser.add_argument("--penalty-init", nargs="+", type=float, default=[5.0, 10.0, 20.0, 50.0])
     parser.add_argument("--out", type=str, default="results/sweep_static_tuning.json")
     args = parser.parse_args()
 
