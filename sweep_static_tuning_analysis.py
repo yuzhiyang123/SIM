@@ -298,7 +298,7 @@ def parse_args() -> argparse.Namespace:
         "json_files",
         nargs="*",
         type=Path,
-        default=[Path("sweep_static_tuning.json"), Path("sweep_static_tuning_2.json")],
+        default=[Path("sweep_static_tuning.json"), Path("sweep_static_tuning2.json")],
         help="Input JSON parts (will be merged as one dataset).",
     )
     parser.add_argument("--top-k", type=int, default=3)
