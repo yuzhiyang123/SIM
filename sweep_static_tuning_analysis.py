@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Analyze sweep_static_tuning JSON outputs across two conditions.
+"""Analyze split sweep_static_tuning JSON results as one dataset.
 
-Primary metric is sum-rate (avg_rate_mean / avg_rate). The script reports:
-1) good hyper-parameter regions per method,
-2) dt_over_lambda values where UE-proj/BS are closest to UE,
-3) next-search focus via a sensitivity heuristic,
-4) condition-A vs condition-B comparison,
-5) convergence-process diagnostics from per-seed history (if present).
+Main goals:
+1) Treat multiple input JSON files as a single experiment dataset.
+2) Group by dt_over_lambda (4 scenarios expected by default sweep).
+3) For each scenario, evaluate 3 methods (ue / ue_proj / bs) on sum-rate.
+4) Report rankings by both final_rate_mean and best_rate_mean.
+5) Validate whether gradient-based optimization behaves normally.
+6) Output top-2 configs for both normal and abnormal gradient behaviors.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from statistics import mean
 from typing import Any
 
 METHOD_ORDER = ["ue", "ue_proj", "bs"]
+DT_DEFAULT_ORDER = [5.0, 10.0, 15.0, 20.0]
 HYPERPARAMS = [
     "ratio_target",
     "ratio_smooth",
@@ -35,10 +37,10 @@ HYPERPARAMS = [
 
 
 @dataclass
-class ConditionData:
-    name: str
+class Dataset:
     rows: list[dict[str, Any]]
     per_seed_trials: list[dict[str, Any]]
+    source_files: list[str]
 
 
 def _normalize_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
@@ -53,11 +55,15 @@ def _normalize_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
 
         out: list[dict[str, Any]] = []
         for key, bucket in grouped.items():
-            rates = [float(x.get("avg_rate", 0.0)) for x in bucket]
+            avg_rates = [float(x.get("avg_rate", 0.0)) for x in bucket]
+            final_rates = [float(x.get("final_rate", 0.0)) for x in bucket]
+            best_rates = [float(x.get("best_rate", 0.0)) for x in bucket]
             item = {
                 "method": key[0],
-                "avg_rate_mean": mean(rates) if rates else 0.0,
                 "seed_count": len(bucket),
+                "avg_rate_mean": mean(avg_rates) if avg_rates else 0.0,
+                "final_rate_mean": mean(final_rates) if final_rates else 0.0,
+                "best_rate_mean": mean(best_rates) if best_rates else 0.0,
             }
             for i, hp in enumerate(HYPERPARAMS, start=1):
                 item[hp] = key[i]
@@ -67,328 +73,271 @@ def _normalize_rows(payload: dict[str, Any]) -> list[dict[str, Any]]:
     raise ValueError("JSON must contain either aggregate_by_config or per_seed_trials")
 
 
-def load_condition(path: Path, name: str | None = None) -> ConditionData:
-    payload = json.loads(path.read_text())
-    return ConditionData(
-        name=name or path.stem,
-        rows=_normalize_rows(payload),
-        per_seed_trials=payload.get("per_seed_trials", []),
-    )
+def _config_key(row: dict[str, Any]) -> tuple[Any, ...]:
+    return tuple(row.get(k) for k in ["method", *HYPERPARAMS])
 
 
-def pick_top_configs(rows: list[dict[str, Any]], method: str, top_k: int) -> list[dict[str, Any]]:
-    subset = [r for r in rows if r.get("method") == method]
-    subset.sort(key=lambda r: float(r.get("avg_rate_mean", 0.0)), reverse=True)
-    return subset[:top_k]
+def merge_aggregate_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    grouped: dict[tuple[Any, ...], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        grouped[_config_key(row)].append(row)
+
+    out: list[dict[str, Any]] = []
+    for key, bucket in grouped.items():
+        seed_count = sum(int(x.get("seed_count", 0)) for x in bucket)
+
+        def wavg(metric: str) -> float:
+            num = 0.0
+            den = 0.0
+            for x in bucket:
+                w = float(x.get("seed_count", 0))
+                num += w * float(x.get(metric, 0.0))
+                den += w
+            if den <= 0:
+                return mean(float(x.get(metric, 0.0)) for x in bucket)
+            return num / den
+
+        item = {
+            "method": key[0],
+            "seed_count": seed_count,
+            "avg_rate_mean": wavg("avg_rate_mean"),
+            "final_rate_mean": wavg("final_rate_mean"),
+            "best_rate_mean": wavg("best_rate_mean"),
+        }
+        for i, hp in enumerate(HYPERPARAMS, start=1):
+            item[hp] = key[i]
+        out.append(item)
+
+    return out
 
 
-def summarize_good_hparams(rows: list[dict[str, Any]], method: str, top_k: int) -> dict[str, Any]:
-    top = pick_top_configs(rows, method, top_k)
-    if not top:
-        return {"method": method, "top": [], "hot_values": {}}
+def load_dataset(json_paths: list[Path]) -> Dataset:
+    all_rows: list[dict[str, Any]] = []
+    all_trials: list[dict[str, Any]] = []
+    names: list[str] = []
 
-    hot_values: dict[str, list[tuple[Any, int]]] = {}
-    for hp in HYPERPARAMS:
-        cnt: dict[Any, int] = defaultdict(int)
-        for row in top:
-            cnt[row.get(hp)] += 1
-        hot_values[hp] = sorted(cnt.items(), key=lambda x: (-x[1], str(x[0])))
-    return {"method": method, "top": top, "hot_values": hot_values}
+    for path in json_paths:
+        payload = json.loads(path.read_text())
+        rows = _normalize_rows(payload)
+        all_rows.extend(rows)
+        all_trials.extend(payload.get("per_seed_trials", []))
+        names.append(path.name)
+
+    merged_rows = merge_aggregate_rows(all_rows)
+    return Dataset(rows=merged_rows, per_seed_trials=all_trials, source_files=names)
 
 
 def compact_config(row: dict[str, Any]) -> dict[str, Any]:
     return {hp: row.get(hp) for hp in HYPERPARAMS}
 
 
-def best_by_method_dt(rows: list[dict[str, Any]]) -> dict[str, dict[float, dict[str, Any]]]:
-    table: dict[str, dict[float, dict[str, Any]]] = {m: {} for m in METHOD_ORDER}
-    for row in rows:
-        method = row.get("method")
-        if method not in table:
+def rank_within_dt(rows: list[dict[str, Any]], dt: float, method: str, metric: str, top_k: int = 3) -> list[dict[str, Any]]:
+    subset = [
+        r for r in rows
+        if r.get("method") == method and float(r.get("dt_over_lambda", -1)) == float(dt)
+    ]
+    subset.sort(key=lambda r: float(r.get(metric, 0.0)), reverse=True)
+    return subset[:top_k]
+
+
+def all_dt_values(rows: list[dict[str, Any]]) -> list[float]:
+    dts = sorted({float(r.get("dt_over_lambda")) for r in rows if r.get("dt_over_lambda") is not None})
+    return dts if dts else DT_DEFAULT_ORDER
+
+
+def analyze_gradient_health(per_seed_trials: list[dict[str, Any]]) -> dict[str, Any]:
+    verdict = "unknown"
+    reasons: list[str] = []
+    healthy: list[dict[str, Any]] = []
+    unhealthy: list[dict[str, Any]] = []
+
+    if not per_seed_trials:
+        return {
+            "verdict": "unknown",
+            "reason": "No per_seed_trials/history in JSON; cannot verify gradient behavior.",
+            "best_normal": [],
+            "best_abnormal": [],
+        }
+
+    for t in per_seed_trials:
+        hist = t.get("history") or []
+        if not hist:
             continue
-        dt = float(row.get("dt_over_lambda"))
-        old = table[method].get(dt)
-        if old is None or float(row.get("avg_rate_mean", 0.0)) > float(old.get("avg_rate_mean", 0.0)):
-            table[method][dt] = row
-    return table
 
+        penalties = [float(x.get("penalty_weight", 0.0)) for x in hist]
+        alphas = [float(x.get("alpha", 0.0)) for x in hist]
+        losses = [float(x.get("loss", 0.0)) for x in hist]
+        rates = [float(x.get("rate", 0.0)) for x in hist]
+        mains = [float(x.get("main_grad_energy", 0.0)) for x in hist]
+        pens = [float(x.get("penalty_grad_unscaled_energy", 0.0)) for x in hist]
+        backs = [float(x.get("backward_grad_energy", 0.0)) for x in hist]
 
-def compute_dt_gap_report(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    best = best_by_method_dt(rows)
-    dts = sorted(set(best["ue"].keys()) & set(best["ue_proj"].keys()) & set(best["bs"].keys()))
-    report = []
-    for dt in dts:
-        ue = float(best["ue"][dt]["avg_rate_mean"])
-        ue_proj = float(best["ue_proj"][dt]["avg_rate_mean"])
-        bs = float(best["bs"][dt]["avg_rate_mean"])
-        gap_proj = abs(ue - ue_proj)
-        gap_bs = abs(ue - bs)
-        report.append(
-            {
-                "dt_over_lambda": dt,
-                "ue_best": ue,
-                "ue_proj_best": ue_proj,
-                "bs_best": bs,
-                "gap_ue_vs_ue_proj": gap_proj,
-                "gap_ue_vs_bs": gap_bs,
-                "combined_gap": gap_proj + gap_bs,
-            }
+        finite_ok = all(
+            x == x and abs(x) < 1e15
+            for seq in [penalties, alphas, losses, rates, mains, pens, backs]
+            for x in seq
         )
-    report.sort(key=lambda x: x["combined_gap"])
-    return report
-
-
-def parameter_sensitivity(rows: list[dict[str, Any]], method: str) -> list[dict[str, Any]]:
-    subset = [r for r in rows if r.get("method") == method]
-    if not subset:
-        return []
-
-    out = []
-    for hp in HYPERPARAMS:
-        bucket: dict[Any, list[float]] = defaultdict(list)
-        for r in subset:
-            bucket[r.get(hp)].append(float(r.get("avg_rate_mean", 0.0)))
-        value_stats = [(v, mean(vals), len(vals)) for v, vals in bucket.items()]
-        value_stats.sort(key=lambda x: x[1], reverse=True)
-        rate_means = [x[1] for x in value_stats]
-        spread = (max(rate_means) - min(rate_means)) if rate_means else 0.0
-        out.append(
-            {
-                "hyperparam": hp,
-                "spread": spread,
-                "best_value": value_stats[0][0] if value_stats else None,
-                "best_value_mean_rate": value_stats[0][1] if value_stats else None,
-            }
+        positive_grad = all(x > 0 for x in mains + pens + backs if x is not None)
+        rate_improve = (rates[-1] - rates[0]) >= -1e-6 if len(rates) >= 2 else True
+        range_ok = (
+            all(1e-4 <= x <= 1e4 for x in penalties)
+            and all(1e-4 <= x <= 10.0 for x in alphas)
         )
-    out.sort(key=lambda x: x["spread"], reverse=True)
-    return out
 
+        row = {
+            "method": t.get("method"),
+            "seed": t.get("seed"),
+            "avg_rate": float(t.get("avg_rate", 0.0)),
+            "final_rate": float(t.get("final_rate", 0.0)),
+            "best_rate": float(t.get("best_rate", 0.0)),
+            "config": compact_config(t),
+            "checks": {
+                "finite_ok": finite_ok,
+                "positive_grad": positive_grad,
+                "rate_improve": rate_improve,
+                "range_ok": range_ok,
+            },
+        }
 
-def _iter_to_target(rate_seq: list[float], target: float) -> int:
-    for idx, x in enumerate(rate_seq):
-        if x >= target:
-            return idx
-    return len(rate_seq) - 1 if rate_seq else -1
+        is_healthy = finite_ok and positive_grad and range_ok and rate_improve
+        if is_healthy:
+            healthy.append(row)
+        else:
+            unhealthy.append(row)
 
+    if not healthy and not unhealthy:
+        return {
+            "verdict": "unknown",
+            "reason": "per_seed_trials exists but no history found.",
+            "best_normal": [],
+            "best_abnormal": [],
+        }
 
-def convergence_summary(per_seed_trials: list[dict[str, Any]], method: str) -> dict[str, Any] | None:
-    trials = [x for x in per_seed_trials if x.get("method") == method and x.get("history")]
-    if not trials:
-        return None
+    if unhealthy:
+        verdict = "abnormal_detected"
+        reasons.append(f"Found {len(unhealthy)} abnormal trials out of {len(healthy) + len(unhealthy)} with history.")
+    else:
+        verdict = "normal"
+        reasons.append("All checked trials with history satisfy finite/positive/range/improvement checks.")
 
-    early_vals, final_vals, best_vals, speed90, improve = [], [], [], [], []
-    for t in trials:
-        hist = t.get("history", [])
-        rates = [float(h.get("rate", 0.0)) for h in hist]
-        if not rates:
-            continue
-        early = rates[min(2, len(rates) - 1)]
-        final = rates[-1]
-        best = max(rates)
-        target = early + 0.9 * (best - early)
-        early_vals.append(early)
-        final_vals.append(final)
-        best_vals.append(best)
-        speed90.append(_iter_to_target(rates, target))
-        improve.append(final - rates[0])
-
-    if not early_vals:
-        return None
+    healthy.sort(key=lambda r: r["final_rate"], reverse=True)
+    unhealthy.sort(key=lambda r: r["final_rate"], reverse=True)
 
     return {
-        "trial_count": len(early_vals),
-        "early_iter2_mean": mean(early_vals),
-        "final_mean": mean(final_vals),
-        "best_mean": mean(best_vals),
-        "improvement_mean": mean(improve),
-        "iter_to_90pct_mean": mean(speed90),
+        "verdict": verdict,
+        "reason": " ".join(reasons),
+        "best_normal": healthy[:2],
+        "best_abnormal": unhealthy[:2],
     }
 
 
-def condition_comparison(cond_a: ConditionData, cond_b: ConditionData) -> dict[str, Any]:
-    out: dict[str, Any] = {"per_method": {}, "dt_gap": {}}
-    for method in METHOD_ORDER:
-        top_a = pick_top_configs(cond_a.rows, method, 1)
-        top_b = pick_top_configs(cond_b.rows, method, 1)
-        if not top_a or not top_b:
-            out["per_method"][method] = None
-            continue
-        a_rate = float(top_a[0].get("avg_rate_mean", 0.0))
-        b_rate = float(top_b[0].get("avg_rate_mean", 0.0))
-        out["per_method"][method] = {
-            "best_rate_a": a_rate,
-            "best_rate_b": b_rate,
-            "delta_b_minus_a": b_rate - a_rate,
-            "best_config_a": compact_config(top_a[0]),
-            "best_config_b": compact_config(top_b[0]),
-            "better_condition": cond_b.name if b_rate > a_rate else cond_a.name,
-        }
-    report_a = compute_dt_gap_report(cond_a.rows)
-    report_b = compute_dt_gap_report(cond_b.rows)
-    out["dt_gap"]["best_a"] = report_a[0] if report_a else None
-    out["dt_gap"]["best_b"] = report_b[0] if report_b else None
-    return out
-
-
-def paper_notes(cond_a: ConditionData, cond_b: ConditionData, top_k: int) -> list[str]:
-    lines: list[str] = []
-    cmp = condition_comparison(cond_a, cond_b)
-    for method in METHOD_ORDER:
-        row = cmp["per_method"].get(method)
-        if not row:
-            continue
-        lines.append(
-            f"{method.upper()}在{row['better_condition']}条件下达到更高最佳和速率，"
-            f"Δ(B-A)={row['delta_b_minus_a']:.4f}。"
-        )
-
-    for cond in (cond_a, cond_b):
-        dt_report = compute_dt_gap_report(cond.rows)
-        if dt_report:
-            best = dt_report[0]
-            lines.append(
-                f"在{cond.name}条件下，dt_over_lambda={best['dt_over_lambda']}时"
-                f"算法间差距最小（combined gap={best['combined_gap']:.4f}）。"
-            )
-
+def print_dt_method_report(dataset: Dataset, top_k: int) -> None:
+    dts = all_dt_values(dataset.rows)
+    print("\n=== dt_over_lambda 分类分析（4个场景）===")
+    for dt in dts:
+        print(f"\n[dt_over_lambda = {dt}]" )
         for method in METHOD_ORDER:
-            conv = convergence_summary(cond.per_seed_trials, method)
-            if conv is None:
+            top_final = rank_within_dt(dataset.rows, dt, method, "final_rate_mean", top_k=top_k)
+            top_best = rank_within_dt(dataset.rows, dt, method, "best_rate_mean", top_k=top_k)
+            if not top_final and not top_best:
+                print(f"- {method}: 无数据")
                 continue
-            lines.append(
-                f"{cond.name}/{method}: 从初始到最终平均提升{conv['improvement_mean']:.4f}，"
-                f"达到90%峰值平均需{conv['iter_to_90pct_mean']:.2f}步。"
-            )
 
-        for method in METHOD_ORDER:
-            sens = parameter_sensitivity(cond.rows, method)
-            focus = ", ".join(x["hyperparam"] for x in sens[:3])
-            if focus:
-                lines.append(f"下一轮{cond.name}/{method}建议优先细化参数：{focus}。")
-    return lines
+            print(f"- {method}")
+            if top_final:
+                row = top_final[0]
+                print(
+                    f"  final最佳: final_rate_mean={row['final_rate_mean']:.6f}, "
+                    f"best_rate_mean={row.get('best_rate_mean', 0.0):.6f}, "
+                    f"avg_rate_mean={row.get('avg_rate_mean', 0.0):.6f}"
+                )
+                print("    配置: " + ", ".join(f"{k}={row.get(k)}" for k in HYPERPARAMS))
+            if top_best:
+                row = top_best[0]
+                print(
+                    f"  max最佳:   best_rate_mean={row['best_rate_mean']:.6f}, "
+                    f"final_rate_mean={row.get('final_rate_mean', 0.0):.6f}, "
+                    f"avg_rate_mean={row.get('avg_rate_mean', 0.0):.6f}"
+                )
+                print("    配置: " + ", ".join(f"{k}={row.get(k)}" for k in HYPERPARAMS))
 
 
-def print_condition_report(cond: ConditionData, top_k: int) -> None:
-    print(f"\n=== Condition: {cond.name} ===")
-    print("\n[1] Good hyper-parameter regions (top configs by avg_rate_mean)")
-    for method in METHOD_ORDER:
-        summary = summarize_good_hparams(cond.rows, method, top_k)
-        if not summary["top"]:
-            print(f"- {method}: no data")
-            continue
-        best = summary["top"][0]
-        print(f"\n- {method}: best avg_rate_mean={best['avg_rate_mean']:.6f}")
-        hp_line = ", ".join(f"{k}={best[k]}" for k in HYPERPARAMS)
-        print(f"  best config: {hp_line}")
-        print("  frequent values among top configs:")
-        for hp in HYPERPARAMS:
-            top_vals = summary["hot_values"][hp][:3]
-            txt = ", ".join(f"{v}({c})" for v, c in top_vals)
-            print(f"    - {hp}: {txt}")
+def print_gradient_report(health: dict[str, Any]) -> None:
+    print("\n=== 梯度算法工作状态检查 ===")
+    print(f"结论: {health['verdict']}")
+    print(f"说明: {health['reason']}")
 
-    print("\n[2] dt_over_lambda where UE-proj/BS are closest to UE")
-    dt_report = compute_dt_gap_report(cond.rows)
-    if not dt_report:
-        print("- insufficient data")
-    else:
-        best_dt = dt_report[0]
+    print("\n正常情况下的两个最佳配置（按final_rate排序）:")
+    if not health["best_normal"]:
+        print("- 无（或无法判定）")
+    for idx, row in enumerate(health["best_normal"], start=1):
         print(
-            f"- best dt_over_lambda={best_dt['dt_over_lambda']} "
-            f"(combined_gap={best_dt['combined_gap']:.6f}, "
-            f"|UE-UEproj|={best_dt['gap_ue_vs_ue_proj']:.6f}, "
-            f"|UE-BS|={best_dt['gap_ue_vs_bs']:.6f})"
+            f"- #{idx} method={row['method']} seed={row['seed']} "
+            f"final={row['final_rate']:.6f} best={row['best_rate']:.6f} avg={row['avg_rate']:.6f}"
         )
+        print("  配置: " + ", ".join(f"{k}={v}" for k, v in row["config"].items()))
 
-    print("\n[3] Suggested next search focus (highest sensitivity first)")
-    for method in METHOD_ORDER:
-        sens = parameter_sensitivity(cond.rows, method)
-        print(f"\n- {method} sensitive hyperparams (top 4 by spread):")
-        for row in sens[:4]:
-            print(
-                f"  {row['hyperparam']}: spread={row['spread']:.6f}, "
-                f"best={row['best_value']} (mean_rate={row['best_value_mean_rate']:.6f})"
-            )
-
-    print("\n[4] Convergence-process summary")
-    for method in METHOD_ORDER:
-        conv = convergence_summary(cond.per_seed_trials, method)
-        if conv is None:
-            print(f"- {method}: no per-seed history available")
-            continue
+    print("\n不正常情况下的两个最佳配置（按final_rate排序）:")
+    if not health["best_abnormal"]:
+        print("- 无（本次未检测到异常样本）")
+    for idx, row in enumerate(health["best_abnormal"], start=1):
+        chk = row["checks"]
         print(
-            f"- {method}: early(iter~2)={conv['early_iter2_mean']:.6f}, "
-            f"final={conv['final_mean']:.6f}, best={conv['best_mean']:.6f}, "
-            f"avg gain={conv['improvement_mean']:.6f}, "
-            f"iter_to_90%={conv['iter_to_90pct_mean']:.2f}"
+            f"- #{idx} method={row['method']} seed={row['seed']} "
+            f"final={row['final_rate']:.6f} best={row['best_rate']:.6f} avg={row['avg_rate']:.6f} "
+            f"checks={chk}"
         )
-
-
-def print_cross_condition_report(cond_a: ConditionData, cond_b: ConditionData) -> None:
-    cmp = condition_comparison(cond_a, cond_b)
-    print("\n=== Cross-condition comparison ===")
-    print("[5] Which condition is better for each algorithm")
-    for method in METHOD_ORDER:
-        row = cmp["per_method"].get(method)
-        if not row:
-            print(f"- {method}: insufficient data")
-            continue
-        print(
-            f"- {method}: {row['better_condition']} better "
-            f"(A={row['best_rate_a']:.6f}, B={row['best_rate_b']:.6f}, "
-            f"delta(B-A)={row['delta_b_minus_a']:.6f})"
-        )
-
-    print("\n[6] Best dt_over_lambda by UE-gap criterion in each condition")
-    best_a = cmp["dt_gap"]["best_a"]
-    best_b = cmp["dt_gap"]["best_b"]
-    print(f"- {cond_a.name}: " + (f"dt={best_a['dt_over_lambda']}, combined_gap={best_a['combined_gap']:.6f}" if best_a else "insufficient data"))
-    print(f"- {cond_b.name}: " + (f"dt={best_b['dt_over_lambda']}, combined_gap={best_b['combined_gap']:.6f}" if best_b else "insufficient data"))
+        print("  配置: " + ", ".join(f"{k}={v}" for k, v in row["config"].items()))
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Analyze two sweep_static_tuning JSON outputs.")
-    parser.add_argument("json_a", type=Path, nargs="?", default=Path("sweep_static_tuning.json"))
-    parser.add_argument("json_b", type=Path, nargs="?", default=Path("sweep_static_tuning_2.json"))
-    parser.add_argument("--name-a", type=str, default=None)
-    parser.add_argument("--name-b", type=str, default=None)
-    parser.add_argument("--top-k", type=int, default=10)
+    parser = argparse.ArgumentParser(
+        description="Analyze one logical sweep dataset split across multiple JSON files."
+    )
+    parser.add_argument(
+        "json_files",
+        nargs="*",
+        type=Path,
+        default=[Path("sweep_static_tuning.json"), Path("sweep_static_tuning_2.json")],
+        help="Input JSON parts (will be merged as one dataset).",
+    )
+    parser.add_argument("--top-k", type=int, default=3)
     parser.add_argument("--save-json", type=Path, default=None)
-    parser.add_argument("--paper-notes", type=Path, default=None, help="optional markdown path for paper-style findings")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
-    if not args.json_a.exists() or not args.json_b.exists():
-        missing = [str(p) for p in [args.json_a, args.json_b] if not p.exists()]
+    missing = [str(p) for p in args.json_files if not p.exists()]
+    if missing:
         raise FileNotFoundError(
-            "Missing JSON file(s): "
-            + ", ".join(missing)
-            + ". Please place them in repo root or pass explicit paths."
+            "Missing JSON file(s): " + ", ".join(missing)
         )
 
-    cond_a = load_condition(args.json_a, args.name_a)
-    cond_b = load_condition(args.json_b, args.name_b)
+    dataset = load_dataset(args.json_files)
+    print("Analyze sweep_static_tuning outputs (merged split files as one dataset)")
+    print("Source files:", ", ".join(dataset.source_files))
+    print_dt_method_report(dataset, args.top_k)
 
-    print("Analyze sweep_static_tuning outputs (primary metric: sum-rate)")
-    print_condition_report(cond_a, args.top_k)
-    print_condition_report(cond_b, args.top_k)
-    print_cross_condition_report(cond_a, cond_b)
+    health = analyze_gradient_health(dataset.per_seed_trials)
+    print_gradient_report(health)
 
-    if args.save_json is not None:
-        payload = {
-            "condition_a": {"name": cond_a.name},
-            "condition_b": {"name": cond_b.name},
-            "comparison": condition_comparison(cond_a, cond_b),
-            "paper_notes": paper_notes(cond_a, cond_b, args.top_k),
+    if args.save_json:
+        dts = all_dt_values(dataset.rows)
+        output: dict[str, Any] = {
+            "source_files": dataset.source_files,
+            "dt_analysis": {},
+            "gradient_health": health,
         }
-        args.save_json.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
-        print(f"\nSaved comparison JSON to: {args.save_json}")
-
-    if args.paper_notes is not None:
-        lines = ["# sweep_static_tuning analysis notes", ""] + [f"- {x}" for x in paper_notes(cond_a, cond_b, args.top_k)]
-        args.paper_notes.write_text("\n".join(lines))
-        print(f"Saved paper notes to: {args.paper_notes}")
+        for dt in dts:
+            output["dt_analysis"][str(dt)] = {}
+            for method in METHOD_ORDER:
+                output["dt_analysis"][str(dt)][method] = {
+                    "top_final": rank_within_dt(dataset.rows, dt, method, "final_rate_mean", top_k=args.top_k),
+                    "top_best": rank_within_dt(dataset.rows, dt, method, "best_rate_mean", top_k=args.top_k),
+                }
+        args.save_json.write_text(json.dumps(output, indent=2, ensure_ascii=False))
+        print(f"\nSaved analysis JSON to: {args.save_json}")
 
 
 if __name__ == "__main__":
