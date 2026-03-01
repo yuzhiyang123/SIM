@@ -193,6 +193,38 @@ def aggregate_trials(trials):
     return summary
 
 
+def trial_id(trial_like):
+    return make_config_key(
+        trial_like["method"], trial_like["ratio_target"], trial_like["ratio_smooth"],
+        trial_like["lr_scale"], trial_like["lr_p_phi_ratio"], trial_like["layers"],
+        trial_like["dt_over_lambda"], trial_like["alpha_base"],
+        trial_like["alpha_target_back"], trial_like["alpha_exp"], trial_like["penalty_init"],
+    ) + (int(trial_like["seed"]),)
+
+
+def dump_progress(out_path: Path, seeds, grid, results):
+    ordered = sorted(results, key=lambda x: x["avg_rate"], reverse=True)
+    payload = {
+        "seeds": seeds,
+        "seed_count": len(seeds),
+        "config_count": len(grid),
+        "completed_trial_count": len(ordered),
+        "per_seed_trials": ordered,
+        "aggregate_by_config": aggregate_trials(ordered),
+    }
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = out_path.with_suffix(out_path.suffix + ".tmp")
+    tmp_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False))
+    tmp_path.replace(out_path)
+
+
+def load_resume_trials(out_path: Path):
+    if not out_path.exists():
+        return []
+    payload = json.loads(out_path.read_text())
+    return payload.get("per_seed_trials", [])
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--methods", nargs="+", default=["ue", "ue_proj", "bs"], choices=list(METHODS.keys()))
@@ -207,69 +239,99 @@ def main():
     parser.add_argument("--lr-scale", nargs="+", type=float, default=[1.0, 2.0, 5.0])
     parser.add_argument("--lr-p-phi-ratio", nargs="+", type=float, default=[0.25, 0.16, 0.09, 0.01],
                         help="Relative ratio of lr_P/lr_phi. Implemented as lr_P*=sqrt(r), lr_phi/=sqrt(r).")
-    parser.add_argument("--layers", nargs="+", type=int, default=[4, 5, 6])
-    parser.add_argument("--dt-over-lambda", nargs="+", type=float, default=[5.0, 10.0, 15.0, 20.0],
+    parser.add_argument("--layers", nargs="+", type=int, default=[5])
+    parser.add_argument("--dt-over-lambda", nargs="+", type=float, default=[5.0, 20.0],
                         help="Scan D_t/self.light_lambda via D_t = ratio * light_lambda.")
     parser.add_argument("--alpha-base", nargs="+", type=float, default=[0.03, 0.1, 0.3, 1])
     parser.add_argument("--alpha-target-back", nargs="+", type=float, default=[1e-4, 1e-3, 1e-2])
     parser.add_argument("--alpha-exp", nargs="+", type=float, default=[0.2, 0.5])
     parser.add_argument("--penalty-init", nargs="+", type=float, default=[5.0, 10.0, 20.0, 50.0])
-    parser.add_argument("--out", type=str, default="results/sweep_static_tuning.json")
+    parser.add_argument("--out", type=str, default="sweep_static_tuning.json")
+    parser.add_argument("--flush-every", type=int, default=500,
+                        help="Dump JSON progress every N finished trials. 1 means always resumable.")
+    parser.add_argument("--resume", action="store_true",
+                        help="Resume from --out by skipping trials already present in per_seed_trials.")
     args = parser.parse_args()
 
     seeds = args.seeds if args.seeds is not None else list(range(args.seed_start, args.seed_start + args.num_seeds))
 
     params = StackSurfaceConfig()
     grid = build_grid(args)
+    out_path = Path(args.out)
 
     results = []
-    print(f"Start sweep: seeds={len(seeds)}, configs={len(grid)}")
-    for seed in seeds:
-        for (method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio, layers, dt_over_lambda,
-             alpha_base, alpha_target_back, alpha_exp, penalty_init) in grid:
-            trial = run_trial(
-                method=method,
-                base_params=params,
-                seed=seed,
-                n_iter=args.iters,
-                ratio_target=ratio_target,
-                ratio_smooth=ratio_smooth,
-                lr_scale=lr_scale,
-                lr_p_phi_ratio=lr_p_phi_ratio,
-                layers=layers,
-                dt_over_lambda=dt_over_lambda,
-                alpha_base=alpha_base,
-                alpha_target_back=alpha_target_back,
-                alpha_exp=alpha_exp,
-                penalty_init=penalty_init,
-            )
-            trial.update({
-                "ratio_target": ratio_target,
-                "ratio_smooth": ratio_smooth,
-                "lr_scale": lr_scale,
-                "lr_p_phi_ratio": lr_p_phi_ratio,
-                "layers": layers,
-                "dt_over_lambda": dt_over_lambda,
-                "alpha_base": alpha_base,
-                "alpha_target_back": alpha_target_back,
-                "alpha_exp": alpha_exp,
-                "penalty_init": penalty_init,
-            })
-            results.append(trial)
+    completed = set()
+    if args.resume:
+        for prev in load_resume_trials(out_path):
+            if "seed" not in prev:
+                continue
+            results.append(prev)
+            completed.add(trial_id(prev))
+        if completed:
+            print(f"Resume enabled: loaded {len(completed)} completed trials from {out_path}")
 
-    results = sorted(results, key=lambda x: x["avg_rate"], reverse=True)
-    aggregate = aggregate_trials(results)
-    out_path = Path(args.out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_payload = {
-        "seeds": seeds,
-        "seed_count": len(seeds),
-        "config_count": len(grid),
-        "per_seed_trials": results,
-        "aggregate_by_config": aggregate,
-    }
-    out_path.write_text(json.dumps(out_payload, indent=2, ensure_ascii=False))
-    print(f"Sweep done. Saved JSON to: {out_path}")
+    total_trials = len(seeds) * len(grid)
+    flush_every = max(int(args.flush_every), 1)
+
+    print(f"Start sweep: seeds={len(seeds)}, configs={len(grid)}, total_trials={total_trials}")
+    finished = len(completed)
+    since_flush = 0
+
+    try:
+        for seed in seeds:
+            for (method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio, layers, dt_over_lambda,
+                 alpha_base, alpha_target_back, alpha_exp, penalty_init) in grid:
+                current_id = make_config_key(
+                    method, ratio_target, ratio_smooth, lr_scale, lr_p_phi_ratio,
+                    layers, dt_over_lambda, alpha_base, alpha_target_back, alpha_exp, penalty_init,
+                ) + (int(seed),)
+                if current_id in completed:
+                    continue
+
+                trial = run_trial(
+                    method=method,
+                    base_params=params,
+                    seed=seed,
+                    n_iter=args.iters,
+                    ratio_target=ratio_target,
+                    ratio_smooth=ratio_smooth,
+                    lr_scale=lr_scale,
+                    lr_p_phi_ratio=lr_p_phi_ratio,
+                    layers=layers,
+                    dt_over_lambda=dt_over_lambda,
+                    alpha_base=alpha_base,
+                    alpha_target_back=alpha_target_back,
+                    alpha_exp=alpha_exp,
+                    penalty_init=penalty_init,
+                )
+                trial.update({
+                    "ratio_target": ratio_target,
+                    "ratio_smooth": ratio_smooth,
+                    "lr_scale": lr_scale,
+                    "lr_p_phi_ratio": lr_p_phi_ratio,
+                    "layers": layers,
+                    "dt_over_lambda": dt_over_lambda,
+                    "alpha_base": alpha_base,
+                    "alpha_target_back": alpha_target_back,
+                    "alpha_exp": alpha_exp,
+                    "penalty_init": penalty_init,
+                })
+                results.append(trial)
+                completed.add(current_id)
+
+                finished += 1
+                since_flush += 1
+                if finished % 500 == 499:
+                    print(f"Progress: {finished}/{total_trials} trials")
+                if since_flush >= flush_every:
+                    dump_progress(out_path, seeds, grid, results)
+                    since_flush = 0
+                    print(f"Checkpoint saved to: {out_path}")
+    except KeyboardInterrupt:
+        print("Interrupted by user. Writing latest checkpoint...")
+    finally:
+        dump_progress(out_path, seeds, grid, results)
+        print(f"Sweep finished/interrupted. Saved JSON to: {out_path}")
 
 
 if __name__ == "__main__":
