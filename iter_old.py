@@ -126,7 +126,7 @@ def iter_BS_ZF(sim: StackedSurface,
         return None, None, rate, signal_power, inf_power, 0.
 
     noisy_signal, _ = decompose(noisy_outputs, sim.ref_signal)
-    sig2 = noisy_signal.real * noisy_signal.real + noisy_outputs.imag * noisy_outputs.imag
+    sig2 = noisy_signal.real * noisy_signal.real + noisy_signal.imag * noisy_signal.imag
     transmit_pow = 1 / sig2
     amp = torch.where(UE_max_power > transmit_pow, 1, torch.sqrt(UE_max_power / transmit_pow))
     raw_grad = sim.ref_signal / noisy_signal
