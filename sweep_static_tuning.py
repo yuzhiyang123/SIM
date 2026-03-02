@@ -322,7 +322,8 @@ def main():
 
                 finished += 1
                 since_flush += 1
-                print(f"Progress: {finished}/{total_trials} trials")
+                if finished % 500 == 499:
+                    print(f"Progress: {finished}/{total_trials} trials")
                 if since_flush >= flush_every:
                     dump_progress(out_path, seeds, grid, results)
                     since_flush = 0
