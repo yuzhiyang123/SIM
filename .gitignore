@@ -5,6 +5,7 @@ __pycache__/
 *$py.class
 *.json
 *.jsonl
+.idea/
 
 # C extensions
 *.so
