@@ -60,7 +60,7 @@ def iter_UE_ZF(sim: StackedSurface,
     grad1 = grad_main
     grad2 = grad_pen * penalty_weight
     raw_grad = (grad1 - grad2) * UE_alpha
-    loss1 = torch.log(torch.sum(sig2, dim=1, keepdim=True)).sum()
+    loss1 = torch.log(sig2 + EPS_LOG).sum()
     loss2 = torch.log(inf_pow_per_user + EPS_LOG).sum()
 
     if debug:
@@ -133,10 +133,10 @@ def iter_BS_ZF(sim: StackedSurface,
 
     noisy_signal, _ = decompose(noisy_outputs, sim.ref_signal)
     sig2 = noisy_signal.real * noisy_signal.real + noisy_signal.imag * noisy_signal.imag
-    transmit_pow = 1 / sig2
+    transmit_pow = 1 / (sig2 + EPS_LOG)
     amp = torch.where(UE_max_power > transmit_pow, 1, torch.sqrt(UE_max_power / transmit_pow))
-    raw_grad = sim.ref_signal / noisy_signal
-    loss1 = torch.log(torch.sum(sig2, dim=1, keepdim=True)).sum()
+    raw_grad = sim.ref_signal / (noisy_signal + EPS_LOG)
+    loss1 = torch.log(sig2 + EPS_LOG).sum()
 
     back_signal = amp * raw_grad.conj()
     back_received_signal, all_back_signals = sim.backward_transmission(back_signal)
