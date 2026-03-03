@@ -1,5 +1,5 @@
 """
-Static optimization parameter sweep for UE-ZF / BS-ZF / UE-ZF-proj.
+Static optimization parameter sweep for UE-ZF / BS-ZF / UE-ZF-proj / BS-ZF-proj.
 
 Focus:
 1) Balance two gradient parts (main vs penalty) by adaptive penalty_weight.
@@ -27,6 +27,7 @@ METHODS = {
     "ue": (iter_UE_ZF, False),
     "ue_proj": (iter_UE_ZF, True),
     "bs": (iter_BS_ZF, False),
+    "bs_proj": (iter_BS_ZF, True),
 }
 
 
@@ -227,7 +228,7 @@ def load_resume_trials(out_path: Path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--methods", nargs="+", default=["ue", "ue_proj", "bs"], choices=list(METHODS.keys()))
+    parser.add_argument("--methods", nargs="+", default=["ue", "ue_proj", "bs", "bs_proj"], choices=list(METHODS.keys()))
     parser.add_argument("--iters", type=int, default=10)
     parser.add_argument("--seeds", nargs="+", type=int, default=None,
                         help="Explicit seed list, e.g. --seeds 0 1 2 ... .")
