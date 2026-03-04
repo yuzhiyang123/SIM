@@ -3,7 +3,7 @@
 __pycache__/
 *.py[cod]
 *$py.class
-*.json
+sweep_static_tuning.json
 *.jsonl
 .idea/
 
