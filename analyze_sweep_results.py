@@ -274,20 +274,71 @@ def render_report(best_rows: List[dict], conv_rows: List[dict], out_md: Path):
     out_md.write_text("\n".join(lines), encoding="utf-8")
 
 
+
+def load_trials_from_json(path: Path) -> List[dict]:
+    """Load sweep trials from one JSON file in sweep_static_tuning format."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    trials = payload.get("per_seed_trials", [])
+    if not isinstance(trials, list):
+        return []
+    return trials
+
+
+def discover_input_jsons(in_path: str | None, scan_dir: str) -> List[Path]:
+    """
+    Discover input JSON files.
+
+    Priority:
+    1) If --in is provided and points to a file: analyze that file only.
+    2) If --in is provided and points to a directory: analyze all *.json in that directory (non-recursive).
+    3) If --in is omitted: analyze all *.json in --scan-dir (default: repo root '.').
+    """
+    if in_path:
+        p = Path(in_path)
+        if p.is_file():
+            return [p]
+        if p.is_dir():
+            return sorted([x for x in p.glob("*.json") if x.is_file()])
+        raise FileNotFoundError(f"--in path not found: {p}")
+
+    base = Path(scan_dir)
+    if not base.exists() or not base.is_dir():
+        raise FileNotFoundError(f"--scan-dir not found or not a directory: {base}")
+    return sorted([x for x in base.glob("*.json") if x.is_file()])
+
 def main():
     parser = argparse.ArgumentParser(description="Analyze sweep_static_tuning.py output JSON")
-    parser.add_argument("--in", dest="in_path", type=str, default="results/sweep_static_tuning.json")
+    parser.add_argument("--in", dest="in_path", type=str, default="",
+                        help="Optional input JSON file or directory. If omitted, auto-scan --scan-dir for all JSON files.")
+    parser.add_argument("--scan-dir", type=str, default=".",
+                        help="Directory to auto-scan for JSON when --in is omitted. Default is repo root '.')")
     parser.add_argument("--out-dir", type=str, default="results/analysis")
     args = parser.parse_args()
 
-    in_path = Path(args.in_path)
-    if not in_path.exists():
-        raise FileNotFoundError(f"Input file not found: {in_path}")
+    in_files = discover_input_jsons(args.in_path, args.scan_dir)
+    if not in_files:
+        raise RuntimeError("No JSON files found to analyze. Check --in / --scan-dir.")
 
-    payload = json.loads(in_path.read_text(encoding="utf-8"))
-    trials = payload.get("per_seed_trials", [])
+    trials: List[dict] = []
+    used_files: List[str] = []
+    skipped_files: List[str] = []
+
+    for fp in in_files:
+        try:
+            one_trials = load_trials_from_json(fp)
+        except Exception:
+            skipped_files.append(str(fp))
+            continue
+
+        # Keep only files that actually contain sweep trials
+        if one_trials:
+            trials.extend(one_trials)
+            used_files.append(str(fp))
+        else:
+            skipped_files.append(str(fp))
+
     if not trials:
-        raise RuntimeError("No per_seed_trials found in input JSON.")
+        raise RuntimeError("No per_seed_trials found in discovered JSON files.")
 
     enriched = [trial_with_metrics(t) for t in trials]
 
@@ -304,7 +355,11 @@ def main():
     write_csv(out_dir / "convergence_summary.csv", conv_rows)
 
     report = {
-        "input": str(in_path),
+        "input_mode": "single_or_dir" if args.in_path else "auto_scan",
+        "scan_dir": args.scan_dir,
+        "used_input_files": used_files,
+        "skipped_input_files": skipped_files,
+        "input_file_count": len(used_files),
         "trial_count": len(enriched),
         "best_by_method_scenario": best_rows,
         "convergence_summary": conv_rows,
@@ -312,7 +367,9 @@ def main():
     (out_dir / "analysis_summary.json").write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     render_report(best_rows, conv_rows, out_dir / "analysis_report.md")
 
-    print(f"Analysis complete. Outputs written to: {out_dir}")
+    print(f"Analysis complete. loaded_files={len(used_files)}, skipped_files={len(skipped_files)}, "
+          f"trials={len(enriched)}. Outputs written to: {out_dir}")
+
 
 
 if __name__ == "__main__":
