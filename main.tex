@@ -1,0 +1,898 @@
+\documentclass[journal]{IEEEtran}
+% \usepackage[numbers,sort&compress]{natbib}
+\usepackage[style=ieee,maxnames=4,minnames=3,maxbibnames=3]{biblatex}
+\renewcommand*{\bibfont}{\small}
+\addbibresource{myref.bib}
+\usepackage{amsfonts}
+\usepackage[cmex10]{amsmath}
+\usepackage{amsthm}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+
+\newcommand{\mr}{\mathrm}
+\def\d{\mathrm{d}}
+
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+\newtheorem{remark}{Remark}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+
+\theoremstyle{remark}
+\newtheorem{inference}{Inference}
+
+% \usepackage{cite}
+\usepackage{braket}
+\usepackage{array}
+\usepackage{mdwmath}
+\usepackage{mathrsfs}
+\usepackage{mdwtab}
+\usepackage{eqparbox}
+\usepackage[caption=1]{caption}
+\usepackage{stfloats}
+\usepackage{url}
+\usepackage{amssymb}
+\usepackage{float}
+\usepackage{indentfirst}
+\usepackage{makeidx}
+\usepackage{tabularx}
+\usepackage{cases}
+\usepackage{bbm}
+% \usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{mathtools}
+\usepackage{color}
+\usepackage{bm}
+\usepackage{stfloats}
+\usepackage{lipsum}
+\usepackage{amsfonts}
+\usepackage{bm}
+\usepackage{dsfont}
+\usepackage{lipsum}
+\usepackage{graphicx}
+\usepackage{url}
+\usepackage{bbm}
+\newcommand{\RNum}[1]{\uppercase\expandafter{\romannumeral #1\relax}}
+\ifCLASSOPTIONcompsoc
+\usepackage[caption=false, font=normalsize, labelfont=sf, textfont=sf]{subfig}
+\else
+\usepackage[caption=false, font=footnotesize]{subfig}
+\fi
+\captionsetup{font=small}
+\captionsetup{labelfont=bf,textfont=rm}
+%\usepackage{cases}
+\usepackage{multirow}
+\allowdisplaybreaks
+\makeatletter
+
+% \newif\if@restonecol
+% \makeatother
+% \let\algorithm\relax
+% \let\endalgorithm\relax
+\usepackage[linesnumbered,ruled,vlined]{algorithm2e}%[ruled,vlined]{
+%\usepackage{algpseudocode}
+\usepackage{amsmath}
+\makeatother
+
+\newcommand{\tabincell}[2]{\begin{tabular}{@{}#1@{}}#2\end{tabular}}
+\usepackage{amsthm}
+%\theoremstyle{definition} \newtheorem{lemma}{Lemma}
+\begin{document}
+\title{
+Gradient-Based Efficient SIM Beamforming Scheme
+}
+\author{
+    Yuzhi~Yang,~
+    Hao~Liu,~
+    Tianhao~Guo,~
+    Lu~Gan,
+    and~M\'erouane~Debbah
+\thanks{Y. Yang and M. Debbah are with College of Computing and Mathematical Sciences, Khalifa University, Abu Dhabi 127788, UAE (e-mails: \{yuzhi.yang, merouane.debbah\}@ku.ac.ae).
+}
+\thanks{H. Liu and L. Gan are with the School of Information and Communication Engineering, University of Electronic Science and Technology of China (UESTC), Chengdu, Sichuan 611731, China. L. Gan is also with the School of Information and Communication Engineering, the Yibin Institute of UESTC, Yibin, Sichuan 644000, China. H. Liu is also with College of Computing and Mathematical Sciences, Khalifa University, Abu Dhabi 127788, UAE (e-mail: liu.hao@std.uestc.edu.cn, ganlu@uestc.edu.cn).
+}
+\thanks{T. Guo is with the Department of Physical and Electronic
+Engineering, Shanxi University, Taiyuan 030006, China (e-mail: tianhao\_guo@sxu.edu.cn).
+}
+}
+%\setstretch{0.98}
+
+\maketitle
+\begin{abstract}
+Stacked Intelligent Metasurfaces (SIMs) have emerged as a promising technology for next-generation wireless systems. Especially in multi-input multi-output (MIMO) systems, it has the potential to realize complicated wave-domain transformations with low hardware costs and energy consumption.
+However, SIM-assisted MIMO systems face two major challenges in channel estimation and beamforming. As the SIM elements do not have signal processing capability, channel estimation can only be conducted in an indirect manner, which makes it challenging. Moreover, the precoding optimization after channel estimation is non-convex and also difficult.
+Targeting these issues, we exploit the time-division duplex (TDD) channel reciprocity to calculate the gradient backpropagation in an over-the-air manner. Based on this structure, we propose a gradient-based optimization framework that jointly addresses channel acquisition and beamforming without relying on explicit channel state information. The proposed method, namely the physical projected gradient descent (P2GD) method, optimizes the achievable sum rate while incorporating zero-forcing (ZF) constraints. Based on the method of incorporating the ZF restriction, we propose two variations of P2GD, namely UE-P2GD and BS-P2GD. We also provide a theoretical convergence analysis and projected gradient techniques to ensure physical feasibility.
+Simulation results show that the proposed approach can achieve suboptimal beamforming in the multi-user system with far less channel estimation overhead. The proposed method provides a practical low-cost channel estimation and beamforming scheme for SIM systems.
+
+\end{abstract}
+
+\begin{IEEEkeywords}
+Stacked Intelligent Metasurface (SIM), Beamforming, TDD, MIMO, Over-the-Air Computation, Channel Tracking
+\end{IEEEkeywords}
+\section{Introduction}
+\subsection{Motivation}
+Stacked Intelligent Metasurfaces (SIMs) have recently been proposed as a promising technology for future wireless communications. By leveraging low-cost stacking operations of multiple metasurface layers, SIMs can realize complex linear transformations with significantly reduced hardware complexity. This property makes them attractive candidates for replacing conventional high-cost precoding modules in MIMO systems, thereby offering an energy- and cost-efficient solution for large-scale deployments \cite{an2023stacked_JSAC}. With the introduction of SIMs, we can realize complicated precoding and combining functions at a low hardware and energy cost.
+
+However, SIMs also introduce additional scenario complexity and controllable variables, which increase the complexity in channel estimation and parameter optimization \cite{an2023stacked_JSAC}. Typically, the channel gains among the SIM layers can be accurately modeled through near-field channel models. However, since we cannot obtain the raw received signals at the SIM elements due to their lack of inherent signal processing capability, we can only estimate the channel between the SIM and both sides of the transceiver in an indirect manner.
+
+In this paper, we consider a time division duplex (TDD) multiuser MIMO system in which a multi-antenna base station (BS) is assisted by a SIM located nearby. Through appropriate channel modeling, the BS-SIM channel is regarded as known. However, the estimation of the SIM-UE channels still requires numerous transmissions due to their large size.
+Consequently, conventional channel estimation results in prohibitive overhead. Meanwhile, the overall input–output relationship of SIM-assisted systems is governed by numerous parameters with a highly non-convex structure, rendering the design of optimal precoders intractable even under perfect channel estimation. Thus, suboptimal gradient descent methods are usually adopted to solve such problems \cite{an2025stacked_TWC}.
+
+Such works inspire us to explore the SIM precoding problem from the perspective of gradient methods. Particularly, in our previous works \cite{JSAC, WCNC}, we have discussed the intrinsic relationship between channel reciprocity and gradient backpropagation, and we have utilized channel reciprocity for neural network training. As the beamforming optimization problem can also be solved with a gradient descent algorithm, indicating the potential for mitigating similar methods.
+Specifically, we develop a gradient-based optimization framework that jointly tackles channel acquisition and precoding. Instead of estimating the channel separately, the optimization is performed directly on system-level performance metrics, such as the achievable sum rate. Interference management is realized by transmitting orthogonal pilot signals over time, which enables the estimation of inter-user interference power and facilitates the incorporation of a zero-forcing (ZF) penalty into the optimization objective.
+
+With the optimization objective, we exploit the channel reciprocity of TDD systems to compute gradients through reverse transmission, thereby avoiding explicit channel estimation and reducing signaling overhead \cite{JSAC}. Following a typical backpropagation procedure, we design the feedback signal to ensure that the uplink received signals are exactly the gradient of the corresponding transmitted signal, assuming perfect TDD and neglecting background noise.
+Regarding the fact that we cannot recover the received signal on each SIM layer due to hardware restrictions,  we instead adopt a projected gradient descent strategy \cite{WCNC}, which updates the gradient in a specific subspace in each step.
+As we only need to improve the overall equivalent channel, the large parameter space of SIMs is actually redundant. Thus, the projected gradient can also efficiently optimize the overall system performance.
+
+Generally, our proposed method ensures that the SIM configuration remains physically realizable and an acceptable communication overhead while maintaining the overall beamforming performance. By iteratively exchanging gradient-based feedback between the BS and the UEs, the proposed method refines both the SIM control parameters and the precoding matrices in a mutually coupled manner. Such a joint learning-and-optimization process alleviates the burden of explicit channel estimation and also provides a systematic means of adapting SIM-assisted systems to dynamic wireless environments, thereby enabling significant throughput gains under practical overhead and complexity constraints.
+Beyond conventional beamforming, our approach further emphasizes \emph{channel tracking} based on the proposed algorithm, enabling continuous adaptation of the channel representation as it evolves over time.
+This design allows the transceiver to maintain robust performance under dynamic propagation conditions, effectively capturing temporal variations in the wireless environment while preserving spatial correlation and large-scale fading consistency.
+
+\subsection{Related Works}
+\subsubsection{Metasurfaces and Their Applications in Beamforming}
+Early work on metasurfaces demonstrated that large, nearly passive apertures can shape electromagnetic (EM) fields for beam steering and interference control with much lower power than fully digital arrays. Single-layer reconfigurable intelligent surfaces (RIS) \cite{liu2021reconfigurable} and reconfigurable holographic surfaces (RHS) \cite{deng2023reconfigurable} improved link budgets and enabled passive beamforming, but their one-layer structure limited the range of achievable radiation patterns and multiuser nulling. Recent studies therefore turned to SIM, which cascade multiple transmissive layers to realize wave-domain processing, effectively implementing precoding/combining as waves propagate, thereby reducing RF-chain counts while enriching spatial degrees of freedom. Representative results include efficient radiation-pattern synthesis and received-power maximization, where multi-layers concentrate most power on targets and generate complex beampatterns, validating the expressiveness of stacking \cite{hassan2024efficient, an2025stacked_TWC, jia2024stacked_VTC}. Building on this, SIMs have been used for multiuser downlink beamforming \cite{an2025stacked_TWC}, where alternating-optimization (AO) schemes jointly tune SIM phases and transmit power to maximize sum rate, and SIM shows clear gains over single-RIS baselines and conventional arrays. Extension applications include holographic MIMO \cite{an2023stacked_JSAC}, cell-free architectures \cite{hu2025joint_TVT, shi2025uplink_WTC}, integrated sensing and communication (ISAC) \cite{li2025transmit_TVT, niu2024stacked_WCL}, satellite communications \cite{lin2024stacked_WCL} and semantic system \cite{huang2025stacked_WCL, sun2025towards}.
+
+However, two limitations emerge across these beamforming studies and motivate our approach. The first is the intrinsic difficulty of SIM precoding. The objective couples many constant modulus controls across layers with the transmit covariance, which yields a highly nonconvex landscape. As the number of layers increases, nested matrix operations and variable coupling drive the computational burden upward, so most practical designs rely on alternating optimization, projected gradient updates, or learning heuristics \cite{papaza2024achievable_TWC, liu2025multi_TCCN, liu2025stacked_WC}. The second limitation is the reliance on channel state information (CSI). SIM based links present very high dimensional channels, often with only a few RF chains, making acquisition underdetermined and pilot hungry \cite{liu2025stacked_WC, nadeem2024hybrid}. Thus, the hardness of precoding and the cost of reliable CSI form a bottleneck and naturally turn attention to channel estimation in SIM aided systems.
+
+\subsubsection{Channel Estimation in SIM-assisted Systems}
+Because SIM beamforming presumes knowledge of the wave-domain channel while operating with many meta-atoms and few RF chains, recent work has concentrated on extracting usable channel structure with limited measurements and training time. A representative approach accumulates multiple pilot observations and exploits orthogonal user pilots to lift the underdetermined system, then applies model-based estimators such as least squares (LS) and minimum mean square error (MMSE) \cite{yao2024channel}. Building on the sparse geometry of high-frequency propagation, another stream formulates SIM channel recovery as structured compressed sensing with block and hierarchical matching pursuit, where the SIM configuration is optimized to lower dictionary coherence and sharpen polar-domain sparsity \cite{yao2024spare}. To further reduce RF chains without sacrificing accuracy, hybrid wave-digital estimators process pilots through the stacked layers before digital combining, reaching performance close to fully digital baselines while introducing special training phases in practice \cite{nadeem2024hybrid}. Beyond matrix models, recent studies cast the SIM input–output as a multi-way structure and apply nested decomposition approach to jointly estimate channels and calibrate inter-layer coefficients, achieving marked performance improved at a complexity comparable to classical estimators \cite{ginige2025nested}. Learning-based designs complement these ideas by training a one dimensional convolutional network that maps preamble observations to channel vectors using constructed real-imaginary-magnitude features, and report competitive accuracy relative to MMSE and LS baselines under appropriate training \cite{lawal2025channel}. These techniques demonstrate steady progress yet also reveal a persistent burden that comes from near-field effects, large apertures, and the channel dimensionality, inflating pilot signaling and computation despite phase optimization and sophisticated estimators. This tension strengthens the case for designs that maintain effective wave-domain beam control while reducing explicit CSI requirements and training overhead.
+
+\subsubsection{Over-the-Air Distributed Optimization Methods}
+Over-the-air computation (OAC) has emerged as a promising technique to address communication bottlenecks in distributed optimization, especially in federated learning (FL). In OAC, we consider the transmission through the wireless channels as a linear calculation. Through carefully designed modulation and precoding, OAC can realize some basic linear operations.
+
+One of the most common OAC applications lies in FL \cite{zhu2023airfedavg,xiao2023otafl}, which introduces the concept of leveraging wireless channel superposition to perform simultaneous model aggregation, and significantly reduces latency compared to conventional digital transmission. Subsequent studies have focused on improving robustness and efficiency under practical constraints.
+Under the OAC-FL concept, \cite{faraz2025nonconvex} analyzed bias-variance trade-offs in heterogeneous OAC-FL, while \cite{zhang2023jointdesign} proposed joint uplink-downlink optimization for these systems. Enhancements such as sparsification, mixed-precision transmission, and secure aggregation have been explored to mitigate channel noise and privacy risks \cite{yuan2025mixed}.
+
+Beyond FL, OAC techniques have been integrated into general distributed optimization frameworks. \cite{mitsiou2022accelerating} demonstrated accelerated convergence for convex optimization using OAC-based aggregation, and \cite{agrawal2023dynamic} extended these ideas to dynamic optimization scenarios. OAC has also been combined with consensus algorithms and ADMM variants to reduce communication complexity in multi-agent systems \cite{wang2024over}. Existing survey papers \cite{wang2024over} provide comprehensive overviews of distributed optimization methods, highlighting OAC as a key enabler for large-scale, low-latency applications.
+
+Foundational works such as \cite{chen2023over} further contextualize OAC within the broader landscape of networked optimization and wireless computation. Recent studies have also explored OAC-based distributed optimization under channel uncertainty and robustness constraints \cite{fang2021over}, as well as privacy-preserving mechanisms for sensitive applications \cite{liao2022over}.
+Recent literature emphasizes the integration of OAC with emerging technologies, including MIMO, RIS, and other edge intelligence methods, to enhance scalability and robustness \cite{fang2021over,zhu2018mimo, yang2025mimo}. These approaches leverage advanced physical-layer techniques to improve aggregation accuracy and energy efficiency. For example, RIS-assisted OAC computation can dynamically shape wireless channels for better aggregation performance \cite{fang2021over}, while MIMO-based OAC schemes exploit spatial diversity for large-scale distributed learning \cite{zhu2018mimo, yang2025mimo}. Despite these advances, challenges remain in handling heterogeneous device capabilities, ensuring privacy, and maintaining robustness under imperfect CSI, which continue to motivate ongoing research \cite{zhang2024distributionally}.
+
+On the other hand, our previous works also discussed OAC over unknown wireless channels. Under the TDD condition, we can characterize the relationship between the uplink and the corresponding downlink channels. Although remaining unknown, these coupled variants can be used in dual computation tasks, such as forward calculation and gradient backpropagation \cite{JSAC, WCNC}. Meanwhile, considering the utilization of CSI information in native wireless problems, we can further regard the transmission as a part of graph neural network computation \cite{OAC-GNN}.
+
+\subsection{Contributions}
+In this paper, we propose a gradient-based optimization framework for TDD SIM-assisted MIMO systems, with the goal of jointly addressing the challenges of channel acquisition and precoding under realistic system constraints. Unlike conventional approaches that rely on explicit channel estimation and incur excessive estimation overhead, our method directly optimizes system-level performance metrics by exploiting channel reciprocity and iterative gradient feedback between the BS and UEs. In addition to algorithm design, we provide theoretical analyzes and simulation-based validations, thereby establishing a comprehensive foundation for the practical deployment of SIM-assisted transceivers.
+
+The main contributions of this work are summarized as follows:
+
+\begin{itemize}
+  \item We develop a gradient-based framework that explicitly accounts for implementation constraints in practical TDD SIM-assisted systems, effectively alleviating the overhead associated with conventional channel estimation and precoding.
+
+  \item To incorporate ZF conditions, we propose two practical algorithm variants that provide flexible optimization strategies for different interference and system requirements.
+
+  \item We conduct analytical studies on the convergence properties and performance behavior of different parts of the proposed method, offering general guidelines for future algorithm design in similar high-dimensional optimization scenarios.
+
+  \item We carry out comprehensive simulations that benchmark the proposed algorithms against conventional schemes, demonstrating that the proposed method can approach the performance of the traditional methods.
+\end{itemize}
+
+\subsection{Notations}
+In this paper, matrices are denoted by boldface uppercase letters such as $\mathbf{X}$, vectors are denoted by boldface italic lowercase letters such as $\bm{y}$, and scalars are represented by non-bold letters.
+In particular, the vector $\bm{x}_i$ denotes the $i$-th column of the corresponding matrix $\mathbf{X}$.
+The notation $\operatorname{diag}(\cdots)$ denotes a diagonal matrix,
+while $\mathbf{A}^\top$, $\mathbf{A}^\mathrm{H}$, $\mathbf{A}^*$, and $\mathbf{A}^\dagger$ represent the transpose, the Hermitian transpose, the complex conjugate, and the Moore–Penrose pseudoinverse of $\mathbf{A}$, respectively.
+
+\section{System Model and Problem Formulation}
+\subsection{SIM Model}
+% System Model for SIM-aided Communication
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{scenario.png}
+  \caption{An illustration of the considered SIM-aided wireless MIMO system}
+  \label{fig:scenario}
+\end{figure}
+
+
+We consider a communication system as illustrated in Fig. \ref{fig:scenario} where the BS is equipped with $N$ transmit antennas serving $N$ UEs, whose index set is denoted as $\mathcal{N} = \{1,2,\ldots, N\}$. The BS employs all $N$ antennas to simultaneously deliver $N$ independent data streams to the corresponding UEs.
+
+The stacked intelligent metasurface (SIM) architecture comprises $L$ parallel metasurface layers, indexed by the set $\mathcal{L} = \{1,2,\ldots, L\}$, where each layer contains $M$ reconfigurable meta-atoms with $M > N$. The meta-atom index set for each layer is represented by $\mathcal{M}=\{1,2,\ldots, M\}$. For the $m$-th meta-atom on the $l$-th layer, we denote its complex transmission coefficient as $\phi_{l,m}=e^{j\varphi_{l,m}}$, where $\varphi_{l,m}$ represents the induced phase shift. We have $\varphi_{l,m} \in [0, 2\pi)$ for all $m\in\mathcal{M}$ and $l\in \mathcal{L}$. Accordingly, the transmission coefficient vector of the $l$-th layer is given by $\boldsymbol{\phi}_l=[\phi_{l,1}, \phi_{l,2}, \ldots, \phi_{l,M}]^T \in \mathbb{C}^{M\times1}$, and its diagonal matrix representation is $\boldsymbol{\Phi}_l = \text{diag}(\phi_{l,1},\cdots,\phi_{l,M}) \in \mathbb{C}^{M\times M}$.
+
+% Geometric Configuration
+Each metasurface layer adopts a uniform planar array (UPA) topology, with all layers sharing identical square lattice arrangements. Denoting $d_e$ as the inter-element spacing within each layer, the Euclidean distance between the $m$-th and $\tilde{m}$-th meta-atoms on any given layer is computed as
+\begin{equation}
+\label{eq:intra_layer_dist}
+d_{m, \tilde{m}} = d_e \sqrt{(m_x - \tilde{m}_x)^2 + (m_y - \tilde{m}_y)^2},
+\end{equation}
+where $(m_x, m_y)$ and $(\tilde{m}_x, \tilde{m}_y)$ denote the horizontal and vertical coordinates of the $m$-th and $\tilde{m}$-th meta-atoms, respectively. These coordinates are determined by $m_x = \text{mod} (m-1,\, M_{\text{row}}) + 1$ and $m_y = \lceil m / M_{\text{row}} \rceil$, with $M_{\text{row}}=\sqrt{M}$ being the number of meta-atoms per row.
+
+The SIM structure has an overall thickness of $D$, within which the $L$ metasurface layers are uniformly distributed with an inter-layer separation of $d_{\text{layer}} = D/(L-1)$. Consequently, the spatial distance between the $m$-th meta-atom on layer $l$ and the $\tilde{m}$-th meta-atom on layer $(l+1)$ is given by $d_{m, \tilde{m}}^{(l)} = \sqrt{d_{m, \tilde{m}}^2 + d_{\text{layer}}^2},\, l \in \mathcal{L},$ and $m,\tilde{m} \in \mathcal{M}$.
+
+At the BS side, the $N$ transmit antennas form a uniform linear array (ULA) with half-wavelength spacing, whose center is co-located with the center of the first metasurface layer. Therefore, the distance from the $n$-th transmit antenna to the $m$-th meta-atom on the first layer is expressed as
+\begin{align}
+\label{eq:antenna_to_layer1}
+d_{n,m}^{(0)} &= \bigg ( \Big [\Big (m_y - \frac{M_{\text{row}} + 1}{2} \Big ) d_e - \Big (n - \frac{N+1}{2} \Big ) \frac{\lambda}{2} \Big ]^2 \nonumber \\
+& \quad + \Big (m_x - \frac{M_{\text{row}}+1}{2} \Big )^2 d_e^2 + d_{\text{layer}}^2 \bigg )^{\frac{1}{2}},
+\end{align}
+where $\lambda$ denotes the carrier wavelength.
+
+% Wave Propagation Model
+The EM wave propagation between consecutive metasurface layers is characterized by the Rayleigh-Sommerfeld diffraction formulation because of the near-field wave propagation across metasurface layers. Based on this physical model, the propagation coefficient from the $m$-th meta-atom on layer $l$ to the $\tilde{m}$-th meta-atom on layer $(l+1)$ is given by
+\begin{equation}
+\label{eq:propagation_coeff}
+[\mathbf{H}_l]_{m, \tilde{m}} = \frac{d_{\text{layer}} A_e}{(d_{m, \tilde{m}}^{(l)})^2} \left( \frac{1}{2 \pi d_{m, \tilde{m}}^{(l)}} - j\frac{1}{\lambda} \right) e^{j2\pi d_{m,\tilde{m}}^{(l)} / \lambda},
+\end{equation}
+for $l\in\mathcal{L}$ and $m,\tilde{m} \in \mathcal{M}$, where $A_e$ represents the effective aperture area of each meta-atom. Similarly, the propagation coefficient $[\mathbf{H}_0]_{m,n}$ from the $n$-th transmit antenna to the $m$-th meta-atom on the first layer is obtained by substituting $d_{m, \tilde{m}}^{(l)}$ in \eqref{eq:propagation_coeff} with $d_{n,m}^{(1)}$ from \eqref{eq:antenna_to_layer1}.
+
+% \begin{remark}\label{full_rank}
+% $\mathbf{H}_l$ is almost of full rank for $l\in\mathcal{L}$. $\mathbf{H}_0$ is almost of full row rank.
+% \end{remark}
+
+Under the assumption that coupling effects between non-adjacent layers are negligible, the cascaded EM response of the entire SIM structure can be compactly written as
+\begin{equation}
+\label{eq:SIM_response}
+\mathbf{B} = \mathbf{H}_0 \mathbf{\Phi}_1 \mathbf{H}_1 \mathbf{\Phi}_2 \cdots  \mathbf{H}_{L-1} \mathbf{\Phi}_L \in \mathbb{C}^{N\times M}.
+\end{equation}
+\subsection{SIM-UE Channel Model and Temporal Evolution}
+
+In the proposed system, the wireless channel between the SIM's last layer and the UEs is modeled as a complex-valued matrix
+$\mathbf{G} \in \mathbb{C}^{M \times N}$ that captures both large-scale and small-scale propagation effects.
+The overall channel is constructed as
+\begin{equation}
+    \mathbf{G} = \mathbf{R}_\mathrm{Tx}^{1/2}\widetilde{\mathbf{G}}\overline{\mathbf{G}}_L,
+\end{equation}
+where $\mathbf{R}_\mathrm{Tx} \in \mathbb{C}^{M \times M}$ is the transmit spatial correlation matrix that models spatial coupling among the elements of the SIM's last layer, $\widetilde{\mathbf{G}} \in \mathbb{C}^{M \times N}$ denotes the small-scale Rayleigh fading component, and $\overline{\mathbf{G}}_L = \mathrm{diag}\!\left(\sqrt{\bar{g}_{L,1}}, \ldots, \sqrt{\bar{g}_{L,N}}\right) \in \mathbb{C}^{N \times N}$ represents the large-scale fading (path loss) matrix.
+
+\subsubsection{Spatial Correlation Model}
+We model the transmit spatial correlation matrix $\mathbf{R}_\mathrm{Tx}$ using an exponential correlation model with parameter $\rho_{\text{spatial}} \in [0,1)$. The correlation coefficient between the $m$-th and $\tilde{m}$-th meta-atoms on the SIM's last layer is given by
+\begin{equation}
+    [\mathbf{R}_\mathrm{Tx}]_{m, \tilde{m}} = \rho_{\text{spatial}}^{d_{m, \tilde{m}}/\lambda}, \quad m, \tilde{m}\in\mathcal{M},
+\end{equation}
+where $d_{m, \tilde{m}}$ denotes the Euclidean distance between the $m$-th and $\tilde{m}$-th meta-atoms as defined in \eqref{eq:intra_layer_dist}, and $\lambda$ is the carrier wavelength.
+This structure captures the spatial coupling effect imposed by array geometry and local scattering, ensuring that $\mathbf{R}_\mathrm{Tx}$ remains symmetric and positive definite. The parameter $\rho_{\text{spatial}}$ controls the strength of spatial correlation: $\rho_{\text{spatial}} = 0$ corresponds to independent fading, while $\rho_{\text{spatial}} \to 1$ indicates strong spatial correlation.
+
+\subsubsection{Large-Scale Fading}
+The link distance between the $n$-th user and the SIM is modeled as
+\begin{equation}
+    d_n = \sqrt{r_n^2 + (h - D)^2}, \quad
+    r_n \sim \mathcal{U}(d_{r,\min}, d_{r,\max}),\quad n\in\mathcal{N},
+\end{equation}
+where $h$ is the deployment height of the BS and SIM, $D$ denotes the thickness of the SIM,
+and $r_n$ is the horizontal distance between the SIM and the $n$-th user, which is uniformly distributed over $[d_{r,\min}, d_{r,\max}]$.
+The corresponding large-scale fading coefficient is given by
+\begin{equation}
+    \bar{g}_{L,n} = 10^{C_0/10} \, d_n^{-\mu},
+\end{equation}
+where $C_0$ denotes the reference path loss (in dB) at unit distance, and $\mu$ is the path loss exponent. The diagonal matrix $\overline{\mathbf{G}}_L$ thus reflects user-specific attenuation levels due to geometric spreading and propagation loss.
+
+\subsubsection{Small-Scale Fading and Temporal Evolution}
+The small-scale fading component $\widetilde{\mathbf{G}}$ is modeled by a standard Rayleigh fading process.
+At the initial time $t=0$, we generate
+\begin{equation}
+   \widetilde{\mathbf{G}}^{(0)} \sim \mathcal{CN}(\mathbf{0}, \mathbf{I}_{M \times N}),
+\end{equation}
+where each entry follows an independent circularly symmetric complex Gaussian distribution.
+To capture the temporal evolution of the channel, we adopt a first-order autoregressive model with temporal correlation coefficient $\rho \in [0,1)$:
+\begin{equation}
+    \widetilde{\mathbf{G}}^{(t)} = \rho \, \widetilde{\mathbf{G}}^{(t-1)} + \sqrt{1 - \rho^2} \, \mathbf{W}^{(t)},
+\end{equation}
+where $\mathbf{W}^{(t)} \sim \mathcal{CN}(\mathbf{0}, \mathbf{I}_{M \times N})$ is an independent innovation term at time $t$.
+This model ensures that the temporal evolution of $\mathbf{G}^{(t)}$ preserves both the large-scale fading and the transmit-side spatial correlation while capturing realistic time-varying dynamics governed by $\rho$. When $\rho = 1$, the channel becomes static, while $\rho < 1$ corresponds to time-varying channels with faster variations for smaller $\rho$ values.
+
+In the remainder of this paper, unless specified, we discuss the transmission within a single time slot and omit the superscript $(t)$ for notational simplicity.
+
+% We consider a downlink mmWave communication system comprising a base station (BS), a reconfigurable intelligent surface (RIS) with $M$ reflecting elements, and $N$ single-antenna user equipments (UEs). The RIS assists the BS in serving the UEs by intelligently adjusting its reflection coefficients. Due to the high carrier frequency and limited scattering in mmWave bands, the channel exhibits sparse multipath characteristics with strong line-of-sight (LOS) components.
+
+% The overall cascaded channel between the BS and the $n$-th UE through the RIS can be expressed as
+% \begin{equation}
+%     \mathbf{G}_n = \mathbf{H}_{\text{BS-RIS}} \mathbf{\Phi} \mathbf{h}_{\text{RIS-UE},n},
+% \end{equation}
+% where $\mathbf{H}_{\text{BS-RIS}} \in \mathbb{C}^{M \times M_{\text{BS}}}$ denotes the BS-to-RIS channel, $\mathbf{\Phi} = \mathrm{diag}(\phi_1,\dots,\phi_M)$ is the RIS reflection matrix, and $\mathbf{h}_{\text{RIS-UE},n} \in \mathbb{C}^{M \times 1}$ represents the RIS-to-UE channel.
+
+% \subsection{RIS-to-UE Channel Model with Angular Constraints}
+
+% Unlike conventional Rayleigh models, mmWave channels are highly directional. To capture this property, we adopt a Saleh--Valenzuela-type model for the RIS-to-UE link:
+% \begin{equation}
+%     \mathbf{h}_{\text{RIS-UE},n}^{(t)} = \sum_{p=1}^{P_n} \alpha_{n,p}^{(t)} \mathbf{a}_{\text{RIS}}(\theta_{n,p}^{(t)}),
+% \end{equation}
+% where $P_n$ is the number of paths for UE $n$, $\alpha_{n,p}^{(t)}$ is the complex gain of path $p$ at time $t$, and $\mathbf{a}_{\text{RIS}}(\theta)$ is the RIS array response vector for angle $\theta$. The angle of arrival $\theta_{n,p}^{(t)}$ reflects the spatial direction of path $p$.
+
+% \paragraph{Angular Stability}
+% For the dominant LOS path ($p=1$), the angle remains nearly constant over time:
+% \begin{equation}
+%     \theta_{n,1}^{(t)} = \theta_{n,1}^{(0)} + \Delta \theta,\quad \Delta \theta \sim \mathcal{N}(0,\sigma_\theta^2),\ \sigma_\theta^2 \ll 1,
+% \end{equation}
+% ensuring that the user’s relative direction to the RIS does not change significantly during slow mobility. For non-LOS paths, small random perturbations model limited angular spread.
+
+% \subsection{Large-Scale and Small-Scale Fading}
+
+% The large-scale fading for UE $n$ is determined by its distance $d_n$ to the RIS:
+% \begin{equation}
+%     \bar{g}_{L,n} = 10^{C_0/10} d_n^{-\mu},
+% \end{equation}
+% where $C_0$ is the reference path loss and $\mu$ is the path loss exponent.
+
+% The small-scale fading coefficients $\alpha_{n,p}^{(t)}$ evolve over time according to:
+% \begin{equation}
+%     \alpha_{n,p}^{(t)} = \rho \alpha_{n,p}^{(t-1)} + \sqrt{1-\rho^2} w_{n,p}^{(t)},\quad w_{n,p}^{(t)} \sim \mathcal{CN}(0,\sigma^2),
+% \end{equation}
+% where $\rho \in [0,1)$ controls temporal correlation.
+
+% \subsection{Discussion}
+% In this angular model, spatial correlation is implicitly captured by the array response vectors. Thus, the transmit correlation matrix $\mathbf{R}_\mathrm{Tx}$ used in conventional models can be omitted unless modeling rich scattering or hardware coupling. The proposed model ensures that the dominant path’s angle remains nearly constant, reflecting realistic slow mobility scenarios.
+
+\subsection{Transmission Model}
+Thus, the overall equivalent downlink channel between the BS antennas and UE $i$ becomes
+\begin{equation}
+    \mathbf{H}_0\mathbf{\Phi}_1\mathbf{H}_1\cdots\mathbf{H}_{L-1}\mathbf{\Phi}_L\mathbf{G} = \mathbf{BG} \in \mathbb{C}^{N \times N},
+\end{equation}
+where $\mathbf{H}_l\quad (l\in\mathcal{L})$ are all known by the BS, $\mathbf{\Phi}_l\quad (l\in\mathcal{L})$ are controllable parameters, and $\mathbf{G}$ is an unknown channel.
+Denoting the transmitted signal as $\mathbf{X}\in\mathcal{C}^{N\times T}$ over $T$ time slots, the received signal at all UEs becomes
+\begin{equation}
+    \mathbf{Y}^\top = \mathbf{G}^\top \mathbf{B}^\top\mathbf{X}^\top+\mathbf{N},
+\end{equation}
+where $\mathbf{N}$ is the noise. The $i$-th row of $\mathbf{Y}$ corresponds to UE $i$, and the $j$-th column corresponds to time slot $j$, respectively.
+\subsection{Problem Formulation}
+Considering the ZF requirements, the optimal beamforming problem can be formulated as
+\begin{subequations} \label{eq:opt}
+\begin{align}
+\argmax_{\{p_i\}_1^N,\{\bm{\Phi}_l\}_1^L} \quad &
+\sum_{i\in\mathcal{N}} \log_2 \!\left( 1 + \sigma^{-2} p_i
+|\bm{g}_{i}^\top \mathbf{B}^\top\bm{e}_i|^2\right), \label{eq:opt_obj} \\
+\text{s.t.} \quad
+& \sum_{i=1}^N p_i \leq P_{\max}, \label{eq:opt_power} \\
+& |\phi_{l,m}|\leq 1, \quad\forall l\in\mathcal{L},m\in\mathcal{M},\label{eq:opt_phi} \\
+& \mathbf{BG}\; \textrm{is diagonal. (ZF requirement)} \label{eq:opt_zf}
+\end{align}
+\end{subequations}
+
+\section{Proposed Method Based on UE-Side Zero-Forcing}
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=\linewidth]{relation.png}
+  \caption{An illustration of the considered SIM-aided wireless MIMO system}
+  \label{fig:relation}
+\end{figure}
+In this section, we delve into the proposed algorithm. Considering the channel reciprocity, we have two equivalent expressions of the ZF requirement. Specifically, we discuss the UE-side variation in this section, which follows the straightforward ZF procedure where the cross-UE downlink interference is minimized. The BS-side ZF variation, which eliminates the uplink interference among BS antennas, is later discussed in the next section.
+\subsection{Downlink Pilot Transmission}
+To distinguish the signal transmitted to different UEs, we need to transmit a group of orthogonal pilots.
+Specifically, we transmit a DFT matrix $\mathbf{F}:=\operatorname{DFT(N)}$ where
+\begin{equation}
+F_{m,n} = \exp\left(j2(m-1)(n-1)\pi/N\right)
+\end{equation}
+for each transmission.
+Assuming that the BS transmits $\mathbf{Q}^{1/2}\mathbf{F}$ through the downstream,
+for the simplification of the expression, we denote
+\begin{equation}
+\mathbf{X}^\top_l:=\mathbf{\Phi}_l\mathbf{H}^\top_{l-1}\cdots\mathbf{\Phi}_1\mathbf{H}^\top_0\mathbf{P}^{1/2}\mathbf{F}\label{Xdef}
+\end{equation}
+as the transmitted signal after the $l$-th layer of the SIM. We note that $\mathbf{X}_l$s cannot be directly measured due to the hardware restriction. However, they can be predicted by the BS.
+
+Thus, the UE-side received signal on UE $i$ becomes
+\begin{equation}
+\bm{y}_i^\top=\mathbf{g}_i^\top\mathbf{B}^{\top}\mathbf{P}^{1/2}\mathbf{F} +\mathbf{n}^\top_i,\;i\in\mathcal{N}\label{down:y}
+\end{equation}
+where $\mathbf{n}_i\sim\mathcal{CN}(\bm{0}, \sigma^2\mathbf{I})$ is the channel noise.
+Further considering the ZF requirement, we know that if we assume perfect ZF,
+\begin{equation}
+\mathbf{g}_i^\top\mathbf{B}^{\top}\mathbf{P}^{1/2}\bm{f}_t=\sqrt{p_i}F_{i,t}\mathbf{g}_i^\top\mathbf{B}^{\top}\bm{e}_i.
+\end{equation}
+According to the definition of the FFT matrix, we know $F_{i,t}F^*_{i,t}=1$. Therefore, we know
+\begin{equation}
+\bm{y}_i^\top\bm{y}_i^*=Np_i|\bm{g}_{i}^\top \mathbf{B}^\top\bm{e}_i|^2+N\sigma^2,
+\end{equation}
+which yields
+\begin{equation}
+\bm{y}_i^{\mr H}\bm{y}_i=N\sigma^2\left( 1 + \sigma^{-2} p_i
+|\bm{g}_{i}^\top \mathbf{B}^\top\bm{e}_i|^2\right).
+\end{equation}
+Therefore, the original problem \eqref{eq:opt} becomes
+\begin{equation}
+\argmax_{\{p_i\}_1^N,\{\bm{\Phi}_l\}_1^L} \quad
+\sum_{i\in\mathcal{N}} \log \bm{y}_i^{\mr H}\bm{y}_i,\quad \mr{s.t.} \eqref{eq:opt_power}, \eqref{eq:opt_phi}, \eqref{eq:opt_zf}.\label{eq_opt2}
+\end{equation}
+
+\subsection{UE-Side Zero Forcing}
+We first discuss realizing zero-forcing from the UE's side.
+Thus, the zero-forcing principle can be transformed to
+\begin{equation}
+\sum_{\substack{i,j \in\mathcal{N} \\ i \neq j}}\bm{g}_i^\top\mathbf{B}^{\top}\mathbf{P}^{1/2}\mathbf{F}\bm{f}_j=0. \label{UE-ZF}
+\end{equation}
+Substituting \eqref{down:y} into \eqref{UE-ZF} and ignoring the noise item, we can define the loss function
+\begin{equation}
+\ell_\mr{ZF}^\mr{UE}:=\sum_{i\in\mathcal{N}}\log\left(\sum_{j\in\mathcal{N}, j\neq i}|\bm{y}_i^\top\bm{f}_j|^2\right),\label{loss_UE_ZF}
+\end{equation}
+so that the ZF requirement can be rewritten as minimizing $\ell_\mr{ZF}^\mr{UE}$, which can be introduced as a penalty item to the original optimization problem that
+\begin{equation}\label{eq:opt3}
+\argmax_{\{p_i\}_1^N,\{\bm{\Phi}_l\}_1^L} \quad
+\sum_{i\in\mathcal{N}} \log\bm{y}_i^{\mr H}\bm{y}_i-\lambda\ell_\mr{ZF}^\mr{UE}, \quad
+\text{s.t.} \quad
+\eqref{eq:opt_power}, \eqref{eq:opt_phi},
+\end{equation}
+where $\lambda>0$ is the penalty coefficient. We note that we use the logarithm of the sum interference in \eqref{loss_UE_ZF} instead of the commonly used mean square error. This is to ensure that the two parts of the losses in \eqref{eq:opt_phi} and \eqref{loss_UE_ZF} have similar structures to ensure the stability of gradient algorithms.
+
+\subsection{Uplink Transmission}
+Denote $\bm{v}_i^\top$ as the uplink transmitted signal from each UE over time, respectively. Also denote $\mathbf{U}_l$ the uplink signal received by the SIM layer $l$.
+Based on the channel reciprocity, we have \cite{JSAC}
+\begin{align}
+\mathbf{U}^\top_L=&\sum_{i\in\mathcal{N}} \bm{g}_i\bm{v}_i^\top,&\label{back1}\\
+\mathbf{U}^\top_l=&\mathbf{H}_l\mathbf{\Theta}_{l+1}\cdots\mathbf{H}_{L-1}\mathbf{\Theta}_L\mathbf{U}^\top_L,&l\in\mathcal{L}\backslash\{L\},\label{back2}\\
+\mathbf{U}^\top_0=&\mathbf{H}_0\mathbf{\Theta}_1\mathbf{U}^\top_1+\mathbf{Z},&\label{back3}
+\end{align}
+where ${\mathbf Z}\sim\mathcal{CN}(\bm{0}, \sigma^2\mathbf{I})$ denotes the uplink noise, and $\mathbf{\Theta}_l$ is the phase shift of the $l$-th SIM layer at uplink, respectively. We note that in practical transmissions, we can only obtain $\mathbf{U}_0$ on the BS side. Moreover, as proven in \cite{JSAC}, noisy gradients do not degrade the gradient method too much. Thus, in the following algorithm design, we can omit the noise item ${\mathbf Z}$ for simplicity, since introducing the background noise in gradient calculation does not significantly deteriorate the performance.
+
+\subsection{Gradient Backpropagation}
+In this section, we examine the gradient of the target in \eqref{eq:opt3}. Firstly, denoting the optimization target
+\begin{equation}
+\ell_1:=\sum_{i\in\mathcal{N}} \log\bm{y}_i^{\mr H}\bm{y}_i-\lambda\ell_\mr{ZF}^\mr{UE},
+\end{equation}
+we know
+\begin{equation}
+\begin{aligned}
+\frac{\partial \ell_1}{\partial \bm{y}^*_i}=&(\bm{y}_i^{\mr H}\bm{y}_i)^{-1}\bm{y}_i-\\
+&\lambda\left(\sum^N_{j=1, j\neq i}|\bm{f}_j^{\mr H}\bm{y}_i^*|^2\right)^{-1}\sum^N_{j=1, j\neq i}(\bm{f}_j^{\mr H}\bm{y}_i^*)\bm{f}_j. \label{bp:y}
+\end{aligned}
+\end{equation}
+We note that, given the received signal, \eqref{bp:y} can be independently computed for each UE.
+
+Following the chain rule of backpropagation, we have
+\begin{eqnarray}
+\frac{\partial \ell_1}{\partial \mathbf{X}^*_L}=&\sum_{i\in\mathcal{N}}\frac{\partial \ell_1}{\partial \bm{y_i}}\bm{g}_i^\mr{H}, &\label{BP1}\\
+\frac{\partial \ell_1}{\partial \mathbf{X}^*_{l-1}}=&\frac{\partial \ell_1}{\partial \mathbf{X}^*_l}\mathbf{\Phi}^\mr{H}_l\mathbf{H}^\mr{H}_{l-1}, &l\in\mathcal{L}, \label{BP2}\\
+\frac{\partial \ell_1}{\partial \mathbf{\Phi}^*_l}=&\mathbf{H}^{\mr H}_{l-1}\mathbf{X}^\mr{H}_{l-1}\frac{\partial \ell_1}{\partial \mathbf{X}^*_l}, & l\in\mathcal{L}, \label{BP3}\\
+\frac{\partial \ell_1}{\partial \mathbf{P}}=&\frac{1}{2}\mathbf{P}^{-1/2}\mathbf{F}^*\frac{\partial \ell_1}{\partial \mathbf{X}^*_0}. &\label{BP4}
+\end{eqnarray}
+
+We first compare \eqref{BP1}-\eqref{BP3} with \eqref{back1} and \eqref{back2}. We know that if we set
+\begin{eqnarray}
+\bm{v}_i=&\alpha\frac{\partial \ell_1}{\partial \bm{y_i}},&i\in\mathcal{N},\label{param1}\\
+\mathbf{\Theta}_l=&\mathbf{\Phi}_l, &l\in\mathcal{L},\label{param2}
+\end{eqnarray}
+where $\alpha$ is a positive number to adjust the uplink transmission power to a reasonable range.
+We have
+\begin{equation}
+\frac{\partial \ell_1}{\partial \mathbf{X}^*_l}=\alpha^{-1}\mathbf{U}_l^*,l\in\mathcal{L}\cup\{0\},
+\end{equation}
+where only $\mathbf{U}_0$ can be obtained by the BS, and the noise item in \eqref{back3} is omitted.
+
+We denote
+\begin{equation}
+\mathbf{B}_l:=\mathbf{H}_0\mathbf{\Phi}_1\cdots\mathbf{H}_{l-1}\mathbf{\Phi}_l.
+\end{equation}
+By conducting pseudo inverse over $\left(\mathbf{B}^\dagger_l\mathbf{B}_l\right)$, we can obtain a projected gradient result for $\mathbf{U}_l$ that
+\begin{eqnarray}
+&\widetilde{\mathbf{U}}_0=&\mathbf{U}_0,\label{final1}\\
+&\widetilde{\mathbf{U}}_l=&\mathbf{U}_0\left(\mathbf{B}_l^\top\right)^\dagger,\label{final2}\\
+&\widetilde{\mathbf{\Psi}}_l=&\mathbf{H}_{l-1}^{\mr H}\mathbf{X}^\mr{H}_{l-1}\widetilde{\mathbf{U}}_l^*,\label{final3}
+\end{eqnarray}
+which yields regarding \eqref{BP3}
+\begin{eqnarray}
+\widetilde{\mathbf{U}}^*_l=&\alpha\frac{\partial \ell_1}{\partial \mathbf{X}^*_l}\left(\mathbf{B}^\dagger_l\mathbf{B}_l\right)^\mr{H}
+\label{pseudo-grad1}\\
+\widetilde{\mathbf{\Psi}}_l=&\alpha\frac{\partial \ell_1}{\partial \mathbf{\Phi}^*_l}\left(\mathbf{B}^\dagger_l\mathbf{B}_l\right)^\mr{H},\label{pseudo-grad2}
+\end{eqnarray}
+where
+
+We note that \eqref{pseudo-grad1} and \eqref{pseudo-grad2} become computable, and with them, we obtain an approximation of a projected gradient.
+\subsection{General Algorithm}
+\begin{algorithm}[t]
+\caption{UE-P2GD Algorithm}
+\label{alg::1}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} Maximum transmission power $P_\mr{max}$ for BS, \ $P_\mr{UE}$ for UEs, penalty coefficient $\lambda$, hyperparameter $\alpha$, learning rate $\eta_P, \eta_\Phi$
+\STATE \textbf{Initialization:} BS randomly sample $\mathbf{\Phi}_l$ such that $\phi_{l,i}=e^{j\psi_{l,i}}$, all $\psi$s are independently drawn from $\mathcal{U}(0,2\pi)$. Initial transmission power $p_i=P_\mr{max}/N$
+\WHILE{not converged}
+\STATE BS sets SIM parameters to $\{\mathbf{\Phi}_l\}_{l=1}^L$
+\STATE BS downlink transmit $\mathbf{P}^{1/2}\mathbf{F}$ in $N$ time slots
+\FOR{each UE in parallel}
+\STATE UE $i$ receives $\bm{y}_i^\top$ as in \eqref{down:y}
+\STATE Calculate gradient $\bm{g}_i\leftarrow\partial\ell_1/\partial\bm{y}^*_i$ as \eqref{bp:y}
+\FOR{any $t$ such that $\alpha|g_{i,t}|>P_\mr{UE}$}
+\STATE Clamping: $g_{i,t}\leftarrow \frac{P_\mr{UE}g_{i,t}}{\alpha|g_{i,t}|}$
+\ENDFOR
+\STATE Uplink transmit $\{\alpha g^*_{i,t}F_{i,t}\}_{t=1}^N$ in $N$ time slots
+\ENDFOR
+% \STATE BS sets SIM parameters to $\{\mathbf{\Phi}_l\}_{l=1}^L$
+\STATE BS receives $\mathbf{U}_0$ as in \eqref{back1}-\eqref{back3}
+\STATE Gradient of power $g_{p_i}\leftarrow\frac{\bm{f}_i^\mr{H}\bm{u}_{0,i}^*}{2\alpha\sqrt{p_i}}$ as \eqref{BP4}
+\STATE Corresponding to \eqref{final1}-\eqref{final3}, $\mathbf{B}\leftarrow \mathbf{I}_N$
+\STATE $\mathbf{X}_0\leftarrow\mathbf{F}\mathbf{P}^{1/2}, \mathbf{X}\leftarrow\mathbf{X}_0$
+\FOR{$l=1,\cdots,L$}
+\STATE $\mathbf{B}\leftarrow\mathbf{B}\mathbf{H}_{l-1}\mathbf{\Phi}_l$, $\mathbf{U}\leftarrow\mathbf{U}_0\left(\mathbf{B}^\top\right)^\dagger$
+\STATE $\Psi_{l,i}\leftarrow\mathbf{H}_{l-1}^{\mr H}\bm{x}_i^\mr{H}\bm{u}_i^*, \mathbf{\Psi}_l:=\operatorname{diag}(\Psi_{l,1},\cdots,\Psi_{l,M})$
+\STATE $\mathbf{X}\leftarrow\mathbf{X}_0\mathbf{B}$
+\STATE $\mathbf{\Phi}_l\leftarrow\mathbf{\Phi}_l+\eta_\Phi\alpha^{-1}\mathbf{\Psi}_l$
+\FOR{any $i$ such that $|\phi_{l,i}|>1$}
+\STATE Apply power restriction: $\phi_{l,i}\leftarrow\phi_{l,i}/|\phi_{l,i}|$
+\ENDFOR
+\ENDFOR
+\STATE $p_i\leftarrow \max\{p_i+\eta_P g_{p_i}, 0\}$ \textbf{for} $i=1,\cdots,N$
+\STATE $p_i\leftarrow P_\mr{max}p_i/\sum_{i=1}^Np_i$ \textbf{for} $i=1,\cdots,N$
+\ENDWHILE
+\end{algorithmic}
+\end{algorithm}
+Finally, we come to the overall gradient ascent algorithm as shown in Algorithm \ref{alg::1}. The gradient regarding the optimization target in problem \eqref{eq:opt3} can be obtained through \eqref{BP4} and \eqref{pseudo-grad2}. As the remaining restrictions of \eqref{eq:opt_phi} and \eqref{eq:opt_power} are simple convex bounds over the target variables, we can directly add them in the gradient ascent process, where we choose different learning rates for power $\mathbf{P}$ and reflection coefficients $\{\mathbf{\Phi}_l\}$s for numerical stability. We note that as the variables are diagonal, we only need to calculate the diagonal elements in \eqref{BP4} and \eqref{final3}. Also, we note that we apply a maximum uplink power restriction when $\bm{y}_i^H\bm{y}_i$ becomes too small in the algorithm.
+\section{Proposed Method Based on BS-Side Zero-Forcing}
+In this section, we try to apply the ZF conditions on the BS side.
+We adopt the same downlink transmission model as \eqref{down:y}.
+Instead of directly transforming the ZF requirement into a penalty item, we consider the received power of the desired signal directly. Thus, different from \eqref{eq_opt2}, the optimization problem can be written as
+\begin{equation}
+\begin{aligned}
+\argmax_{\{p_i\}_1^N,\{\bm{\Phi}_l\}_1^L}& \quad
+\ell_\mr{UE}:=\sum_{i=1}^N \log \bm{y}_i^{\mr H}\bm{f}_i\bm{f}_i^\mr{H}\bm{y}_i,\\
+\mr{s.t.}&\quad \eqref{eq:opt_power}, \eqref{eq:opt_phi}, \eqref{eq:opt_zf}.
+\end{aligned}\label{eq_opt4}
+\end{equation}
+
+It is easy to know
+\begin{equation}
+\frac{\partial\ell_\mr{UE}}{\partial\bm{y}^*_i}=(\bm{y}_i^\mr{H}\bm{f}_i)^{-1}\bm{f}_i,\label{bp_y2}
+\end{equation}
+which is along the direction of $\bm{f}_i$.
+Utilizing the channel reciprocity, we still set the backward transmitting parameters by  \eqref{param1} and \eqref{param2}, and follow the uplink transmission procedure as shown in \eqref{back1}-\eqref{back3}.
+The ZF requirement \eqref{eq:opt_zf} can be rewritten as
+\begin{equation}
+\mathbb{E}\{\bm{u}^\mr{H}_{0,i}\bm{f}_j^*\}=0, \quad\forall i\neq j.
+\end{equation}
+Therefore, we can write the following penalty item:
+\begin{equation}
+\ell_\mr{ZF}^\mr{BS}:=\sum_{i=1}^N \log\sum^N_{j=1, j\neq i} |\bm{u}^\top_{0,i}\bm{f}_j|^2.
+\end{equation}
+Therefore, we have the optimization target
+\begin{equation}
+\ell_2:=\ell_\mr{UE}-\lambda\ell_\mr{ZF}^\mr{UE}.
+\end{equation}
+
+Through gradient backpropagation, noting that $\mathbf{\Phi}_l=\mathbf{\Theta}_l$, we know that
+\begin{eqnarray}
+\frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\bm{u}^*_{0,i}}=&\left(\sum^N_{j=1, j\neq i} |\bm{u}^\top_{0,i}\bm{f}_j|^2\right)^{-1}\sum^N_{j=1, j\neq i}(\bm{u}^\top_{0,i}\bm{f}_j)\bm{f}_j^*,\label{final2_1}\\
+\frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\mathbf{U}^*_l}=& \frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\mathbf{U}^*_{l-1}}\mathbf{H}^*_{l-1}\mathbf{\Phi}_l^*,\\
+\frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\mathbf{\Phi}^*_l}=&\mathbf{H}^\mr{H}_{l-1}\left(\frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\mathbf{U}^*_{l-1}}\right)^\top\mathbf{U}_l\label{final2_3}.
+\end{eqnarray}
+However, $\mathbf{U}_l$ cannot be directly observed due to hardware restrictions. Similarly, we can use the pseudo inverse to obtain a projected gradient following \eqref{final1} and \eqref{final2}. Considering \eqref{Xdef}, \eqref{final1}-\eqref{final3}, and \eqref{final2_1}-\eqref{final2_3}, we can finally use the following process, where all required variables are known by the BS.
+\begin{eqnarray}
+&\widetilde{\mathbf{X}}_0=&\alpha^{-1}\mathbf{P}^{1/2}\mathbf{F}-\lambda\left(\frac{\partial{\ell_\mr{ZF}^\mr{BS}}}{\partial\mathbf{U}^*_0}\right)^*,\label{final3_1}\\
+&\widetilde{\mathbf{X}}_l=&\widetilde{\mathbf{X}}_{l-1}\mathbf{H}_{l-1}\mathbf{\Phi}_l,\\
+&\widetilde{\mathbf{\Psi}}_l=&\mathbf{H}_{l-1}^{\mr H}\widetilde{\mathbf{X}}^\mr{H}_{l-1}\widetilde{\mathbf{U}}_l^*,\label{final3_3}
+\end{eqnarray}
+where all $\widetilde{\mathbf{U}}_l$s are defined in \eqref{final1} and \eqref{final2}. It is easy to verify that, ignoring the background noise,
+\begin{equation}
+\widetilde{\mathbf{\Psi}}_l=\frac{\partial \ell_2}{\partial \mathbf{\Phi}^*_l}\left(\mathbf{B}^\dagger_l\mathbf{B}_l\right)^\mr{H}.
+\end{equation}
+Thus, we have the overall projected gradient ascent algorithm as shown in Algorithm \ref{alg::2}.\begin{algorithm}[t]
+\caption{BS-P2GD Algorithm}
+\label{alg::2}
+\begin{algorithmic}[1]
+\STATE \textbf{Input:} Maximum transmission power $P_\mr{max}$ for BS, \ $P_\mr{UE}$ for UEs, penalty coefficient $\lambda$, hyperparameter $\alpha$, learning rate $\eta_P,\eta_\Phi$
+\STATE \textbf{Initialization:} BS randomly sample $\mathbf{\Phi}_l$ such that $\phi_{l,i}=e^{j\psi_{l,i}}$, all $\psi$s are independently drawn from $\mathcal{U}(0,2\pi)$. Initial transmission power $p_i=P_\mr{max}/N$
+\WHILE{not converged}
+\STATE BS sets SIM parameters to $\{\mathbf{\Phi}_l\}_{l=1}^L$
+\STATE BS downlink transmit $\mathbf{P}^{1/2}\mathbf{F}$ in $N$ time slots
+\FOR{each UE \textbf{in parallel}}
+\STATE UE $i$ receives $\bm{y}_i^\top$ as in \eqref{down:y}
+\STATE Calculate gradient $\bm{g}_i\leftarrow(\bm{y}_i^\mr{H}\bm{f}_i)^{-1}\bm{f}_i$
+\FOR{any $t$ such that $\alpha|g_{i,t}|>P_\mr{UE}$}
+\STATE Clamping: $g_{i,t}\leftarrow \frac{P_\mr{UE}g_{i,t}}{\alpha|g_{i,t}|}$
+\ENDFOR
+\STATE Uplink transmit $\{\alpha g^*_{i,t}F_{i,t}\}_{t=1}^N$ in $N$ time slots
+\ENDFOR
+% \STATE BS sets SIM parameters to $\{\mathbf{\Phi}_l\}_{l=1}^L$
+\STATE BS receives $\mathbf{U}_0$ as in \eqref{back1}-\eqref{back3}
+\STATE Gradient of power $g_{p_i}\leftarrow\Re\frac{\bm{f}_i^\mr{H}\bm{u}_{0,i}^*}{2\alpha\sqrt{p_i}}$ as \eqref{BP4}
+\STATE Corresponding to \eqref{final1},\eqref{final2} \& \eqref{final3_1}-\eqref{final3_3}, $\mathbf{U}\leftarrow \mathbf{U}_0$
+\STATE $\mathbf{X}\leftarrow\widetilde{\mathbf X}_0$ as defined in \eqref{final3_1}, $\mathbf{B}\leftarrow \mathbf{I}_N$
+\FOR{$l=1,\cdots,L$}
+\STATE $\mathbf{B}\leftarrow\mathbf{B}\mathbf{H}_{l-1}\mathbf{\Phi}_l$, $\mathbf{U}\leftarrow\mathbf{U}\left(\mathbf{B}^\top\right)^\dagger$
+\STATE $\Psi_{l,i}\leftarrow\mathbf{H}_{l-1}^{\mr H}\bm{x}_i^\mr{H}\bm{u}_i^*, \mathbf{\Psi}_l:=\operatorname{diag}(\Psi_{l,1},\cdots,\Psi_{l,M})$
+\STATE $\mathbf{X}\leftarrow\mathbf{X}_0\mathbf{B}$
+\STATE $\mathbf{\Phi}_l\leftarrow\mathbf{\Phi}_l+\eta\mathbf{\Psi}_l$
+\FOR{any $i$ such that $|\phi_{l,i}|>1$}
+\STATE Apply power restriction: $\phi_{l,i}\leftarrow\phi_{l,i}/|\phi_{l,i}|$
+\ENDFOR
+\ENDFOR
+\STATE $p_i\leftarrow \max\{p_i+\eta g_{p_i}, 0\}$ \textbf{for} $i=1,\cdots,N$
+\STATE $p_i\leftarrow P_\mr{max}p_i/\sum_{i=1}^Np_i$ \textbf{for} $i=1,\cdots,N$
+\ENDWHILE
+\end{algorithmic}
+\end{algorithm}
+\section{Theoretical Results}
+\subsection{Projected Gradient Method}\label{sec:proj_grad}
+Here, we discuss the convergence of the projected gradient ascent algorithm. In this section, we use the Frobenius inner products and norms unless otherwise stated, i.e.,
+\begin{equation}
+\langle \mathbf{A}, \mathbf{B}\rangle:=\operatorname{tr}(\mathbf{A}^\mr{H}\mathbf{B}),\quad \|\mathbf{A}\|:=\sqrt{\langle\mathbf{A},\mathbf{A}\rangle}.
+\end{equation}
+
+
+We first consider a convex optimization problem with an arbitrary matrix $\mathbf{A}$
+\begin{equation}
+\min_\mathbf{X} \ell(\mathbf{B}), \quad \mathbf{B}:=\mathbf{AX},\label{prob:proof1}
+\end{equation}
+where $\ell$ is real-valued with some lower bound, convex, differentiable.
+We denote $\partial_{\mathbf{M}}\ell:=\partial\ell/\partial\mathbf{M}$ for any $\mathbf{M}$ related to \eqref{prob:proof1}.
+We assume that $\ell(\mathbf{B})$ is $\beta$-smooth such that for some $\beta$,
+\begin{equation}
+\|\partial_{\mathbf{B}}\ell(\mathbf{B}_1) - \partial_{\mathbf{B}} \ell(\mathbf{B}_2)\| \leq \beta \|\mathbf{B}_1-\mathbf{B}_2\|, \quad \forall \mathbf{B}_1,\mathbf{B}_2 \in \mathbb{C}^{N\times M}.
+\end{equation}
+% Considering the structure of $\mathbf{B}$, we further have
+% \begin{lemma}
+% If $\ell(\mathbf{AX})$ is $\beta$-smooth regarding $\mathbf{B}=\mathbf{AX}$, it is $\beta_X$-smooth regarding $\mathbf{X}$, where $\beta_X:=\beta\|\mathbf{A}\|^2$.
+% \end{lemma}
+% \begin{proof}
+% We can verify that
+% \begin{equation}
+% \begin{aligned}
+% &\|\partial_\mathbf{X}\ell(\mathbf{AX}_1)-\partial_\mathbf{X}\ell(\mathbf{AX}_2)\|\\
+% =&\|\mathbf{A}^\top\left(\partial_\mathbf{B}\ell(\mathbf{B}_1)\right)^*-\mathbf{A}^\top\left(\partial_\mathbf{B}\ell(\mathbf{B}_2)\right)^*\|\\
+% \leq&\|\mathbf{A}^\top\|\|\partial_\mathbf{B}\ell(\mathbf{B}_1)-\partial_\mathbf{B}\ell(\mathbf{B}_2)\|\\
+% \leq&\beta\|\mathbf{A}\|\|\mathbf{B}_1-\mathbf{B}_2\|=\beta\|\mathbf{A}\|\|\mathbf{AX}_1-\mathbf{AX}_2\|\\
+% \leq&\beta\|\mathbf{A}\|^2\|\mathbf{X}_1-\mathbf{X}_2\|=\beta_X\|\mathbf{X}_1-\mathbf{X}_2\|,
+% \end{aligned}
+% \end{equation}
+% which is exactly the definition of $\beta_X$-smooth.
+% \end{proof}
+
+To solve the problem \eqref{prob:proof1}, we consider the following projected gradient descent method beginning from any $\mathbf{X}_0$:
+\begin{equation}
+\mathbf{X}_{t+1}=\mathbf{X}_t-\eta \left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t,\label{PGD}
+\end{equation}
+where we denote the projection matrix as
+\begin{equation}
+\mathbf{Q}_t:=\left(\mathbf{B}_t^\dagger\mathbf{B}_t\right)^\mr{H}
+=\mathbf{X}_t^\mr{H}\mathbf{A}^\mr{H}\left(\mathbf{X}_t^\mr{H}\mathbf{A}^\mr{H}\right)^\dagger\label{pt}
+\end{equation}
+
+We can first verify the following lemma.
+\begin{lemma}\label{lem:1}
+\begin{equation}
+\mathbf{Q}_t=\mathbf{Q}_t^2=\mathbf{Q}_t^\mr{H},
+\end{equation}
+where $\mathbf{Q}_t$ is defined in \eqref{pt}.
+\end{lemma}
+\begin{proof}
+Let the SVD of $\mathbf{B}_t$ be $\mathbf{B}_t=\mathbf{U}\mathbf{\Sigma}\mathbf{V}^\mr{H}$, where $\mathbf{U}$ and $\mathbf{V}$ are unitary, and $\mathbf{\Sigma}$ is real and diagonal.
+Since $\mathbf{\Sigma}=\mathbf{\Sigma}^\mr{H}$ and $\mathbf{\Sigma\Sigma}^\dagger=\mathbf{\Sigma}^\dagger\mathbf{\Sigma}$, we have
+\begin{equation}
+\mathbf{B}_t^\dagger=\mathbf{V}\mathbf{\Sigma}^\dagger\mathbf{U}^\mr{H}, \quad \mathbf{Q}_t=\mathbf{V}(\mathbf{\Sigma\Sigma}^\dagger)\mathbf{V}^\mr{H}.
+\end{equation}
+It is easy to verify that
+\begin{equation}
+\mathbf{Q}_t^2=(\mathbf{\Sigma\Sigma}^\dagger)^2\mathbf{V}^\mr{H}=\mathbf{V}(\mathbf{\Sigma\Sigma}^\dagger)\mathbf{V}^\mr{H}=\mathbf{Q}_t,
+\end{equation}
+\begin{equation}
+\mathbf{Q}_t^\mr{H}=\mathbf{V}(\mathbf{\Sigma\Sigma}^\dagger)^{\mr H}\mathbf{V}^\mr{H}=\mathbf{V}(\mathbf{\Sigma\Sigma}^\dagger)\mathbf{V}^\mr{H}=\mathbf{Q}_t,
+\end{equation}
+which completes the proof.
+\end{proof}
+\begin{remark}
+Lemma \ref{lem:1} shows that the $\mathbf{Q}_t$ is an orthogonal projection matrix. Thus, $\mathbf{XQ}_t$ simply projects $\mathbf{X}$ to a low-dimensional linear space whose dimension is determined by the rank of $\mathbf{B}_t$.
+\end{remark}
+
+Considering the one-step gradient descent, we start from the following Wirtinger descent lemma in the complex domain, which is a trivial extension of the real version \cite{brandwood1983complex}.
+\begin{lemma}\label{lem:descent}
+(\textbf{Wirtinger descent lemma} \cite{brandwood1983complex}) For any function $f(\mathbf{X})$ which is differentiable and $\beta$-smooth, we have
+\begin{equation}
+f(\mathbf{X}_2)\leq f(\mathbf{X}_1)+2\Re\langle\partial_{\mathbf{X}^*}f(\mathbf{X}), \mathbf{X}_2-\mathbf{X}_1\rangle+\frac{\beta}{2}\|\mathbf{X}_2-\mathbf{X}_1\|^2.
+\end{equation}
+\end{lemma}
+With Lemma \ref{lem:descent}, we can directly obtain the following theorem describing the convergence of the projected gradient method.
+\begin{theorem}\label{the:1}
+Let
+\begin{eqnarray}
+    0<\eta<\frac{4}{\beta\|\mathbf{A}\|^2},\label{PGD_eta}
+\end{eqnarray}
+the projected gradient descent algorithm in \eqref{PGD} always converges to some suboptimal point $\widehat{\mathbf{X}}$, where $\widehat{\mathbf{X}}$ satisfies
+\begin{equation}
+\left(\partial_{\widehat{\mathbf X}^*}\ell\right)\widehat{\mathbf X}^\mr{H}\mathbf{A}^\mr{H}\left(\widehat{\mathbf X}^\mr{H}\mathbf{A}^\mr{H}\right)^\dagger=\mathbf{0}.\label{PGD_target}
+\end{equation}
+Specifically, the optimal convergence rate satisfies
+\begin{equation}
+\min_{0\leq t\leq T}\left\|\left(\partial_{\widehat{\mathbf X}_t^*}\ell\right)\mathbf{Q}_t\right\|^2=\mathcal{O}(\beta\|\mathbf{A}\|^2/T)\label{convergence}
+\end{equation}
+when $\eta=\frac{2}{\beta\|\mathbf{A}\|^2}$.
+\end{theorem}
+\begin{proof}
+%We note that since $\ell$ is real-valued, $\partial_{\mathbf{X}^*}\ell=\left(\partial_{\mathbf{X}}\ell\right)^*$ always holds. Thus, we do not distinguish between both expressions below.
+From Lemma \ref{lem:1}, we know that for any matrix $\mathbf{X}$,
+\begin{equation}
+\begin{aligned}
+\langle\mathbf{X},\mathbf{XQ}_t\rangle&=\langle\mathbf{X},\mathbf{XQ}^2_t\rangle=\langle\mathbf{XQ}_t^\mr{H},\mathbf{XQ}_t\rangle\\&=\langle\mathbf{XQ}_t,\mathbf{XQ}_t\rangle=\|\mathbf{XQ}_t\|^2
+\end{aligned}
+\end{equation}
+
+We can derive the error bound from Lemma \ref{lem:descent} that
+\begin{equation}
+\begin{aligned}
+&\ell(\mathbf{B}_{t+1})-\ell(\mathbf{B}_t)\\
+\leq&2\Re\langle\partial_{\mathbf{B}^*_t}\ell, \mathbf{A}(\mathbf{X}_{t+1}-\mathbf{X}_t)\rangle+\frac{\beta}{2}\|\mathbf{A}(\mathbf{X}_{t+1}-\mathbf{X}_t)\|^2\\
+=&-2\eta\Re\langle\mathbf{A}^\mr{H}\left(\partial_{\mathbf{B}^*_t}\ell\right),\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\rangle+\frac{\beta\eta^2}{2}\|\mathbf{A}\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2\\
+=&-2\eta\Re\langle\left(\partial_{\mathbf{X}^*_t}\ell\right),\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\rangle+\frac{\beta\eta^2}{2}\|\mathbf{A}\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2\\
+=&-2\eta\|\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2+\frac{\beta\eta^2}{2}\|\mathbf{A}\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2\\
+\leq&-2\eta\|\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2+\frac{\beta\eta^2}{2}\|\mathbf{A}\|^2\|\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2.\label{eq_proof}
+\end{aligned}
+\end{equation}
+Thus, as $\ell$ has a lower bound and $\ell(\mathbf{B}_t)$ is decreasing, \eqref{PGD} converges to some point $\widehat{\mathbf{X}}$ that fulfills \eqref{PGD_target} with $\eta$ determined in \eqref{PGD_eta}.
+Further, we know that
+\begin{equation}
+\sum_{t=0}^T \|\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2 \leq \frac{2}{4\eta-\beta\eta^2\|\mathbf{A}\|^2}\left(\ell(\mathbf{AX}_0)-\ell(\mathbf{A}\widehat{\mathbf X})\right).
+\end{equation}
+Thus, when taking the optimal value $\eta=\frac{2}{\beta\|\mathbf{A}\|^2}$, we know
+\begin{equation}
+\frac{1}{T}\sum_{t=0}^T \|\left(\partial_{\mathbf{X}^*_t}\ell\right)\mathbf{Q}_t\|^2 \leq\mathcal{O}(\frac{\beta\|\mathbf{A}\|^2}{T}),
+\end{equation}
+which yields \eqref{convergence} and finishes the proof.
+\end{proof}
+
+% We then show that the proposed algorithms can almost be written as \eqref{prob:proof1} and \eqref{PGD}. Specifically, we consider
+% We can observe from \eqref{eq:propagation_coeff} and \eqref{eq:antenna_to_layer1} that all $\mathbf{H}_l$s are almost of full rank. Moreover, we know that unless there is some $m$ such that $\phi_{l,m}=0$, $\mathbf{\Phi}_l$ is also of full rank. As $\phi_{l,m}$ can continuously take values in $\{x\in\mathcal{C}||x|\leq1\}$, we can say it is almost impossible that $\phi_{l,i}=0$ for any $l\in\mathcal{L}$ and $m\in\mathcal{M}$.
+% Thus, we can almost say
+% \begin{equation}
+% \mathbf{H}_l\mathbf{\Phi}_{l+1}\cdots\mathbf{H}_{L-1}\mathbf{\Phi}_L\mathbf{\Phi}_L^\dagger\mathbf{H}_{L-1}^\dagger\cdots\mathbf{\Phi}_{l+1}^\dagger\mathbf{H}_l^\dagger \overset{\mathrm{a.s.}}{=}\mathbf{I}.
+% \end{equation}
+% Combining with \eqref{pseudo-grad2}, we can infer that
+% \begin{equation}\begin{aligned}
+% \widetilde{\mathbf{\Psi}}_l=&\alpha\frac{\partial \ell_1}{\partial \mathbf{\Phi}^*_l}\mathbf{B}^\mr{H}_l\left(\mathbf{B}^\dagger\right)^\mr{H}\mathbf{\Phi}_L^\mr{H}\mathbf{H}_{L-1}^\mr{H}\cdots\mathbf{\Phi}_{l+1}^\mr{H}\mathbf{H}_l^\mr{H}\\
+% =&\alpha\mathbf{H}_{l-1}^\mr{H}\mathbf{X}_{l-1}^\mr{H}\frac{\partial \ell_1}{\partial \mathbf{B}^*}\left(\mathbf{B}^\dagger\mathbf{B}\right)^{\mr H}\mathbf{\Phi}_L^\mr{H}\mathbf{H}_{L-1}^\mr{H}\cdots\mathbf{\Phi}_{l+1}^\mr{H}\mathbf{H}_l^\mr{H}.
+% \end{aligned}\label{phibar}
+% \end{equation}
+% Comparing to the chain rule of obtaining $\frac{\partial \ell_1}{\partial \mathbf{\Phi}^*_l}$, it is equivalent to substituting $\frac{\partial \ell_1}{\partial \mathbf{B}^*}$ by its projection $\frac{\partial \ell_1}{\partial \mathbf{B}^*}\left(\mathbf{B}^\dagger\mathbf{B}\right)^{\mr H}$.
+
+Back to the proposed Algorithm \ref{alg::1}, we can easily determine from the definition that $\ell_1$ is concave. Therefore, maximizing over $\ell_1$ is equivalent to minimizing over a convex target function.
+Thus, if we consider $\overline{\mathbf \Phi}$ as a whole and substitute it for $\mathbf{X}$, substitute $\mathbf{H}_0$ for $\mathbf{A}$ in \eqref{prob:proof1}, we can transform Algorithm \ref{alg::1} into the formation of \eqref{PGD} for each layer if the SIM phase matrices can arbitrarily take values, and Theorem \ref{the:1} is thus applicable.
+Similarly, we can examine that this conclusion also holds for Algorithm \ref{alg::2}. Further, based on the structures of the channels among the SIM layers, we have the following remark.
+\begin{remark}
+We can observe from \eqref{eq:propagation_coeff} that all $\mathbf{H}_l$s are almost of full rank. Moreover, we know that unless there is some $m$ such that $\phi_{l,m}=0$, $\mathbf{\Phi}_l$ is also of full rank. As $\phi_{l,m}$ can continuously take values in $\{x\in\mathcal{C}||x|\leq1\}$, we can say it is almost impossible that $\phi_{l,i}=0$ for any $l\in\mathcal{L}$ and $m\in\mathcal{M}$. Thus, the ranks of all $\mathbf{B}_l$s are almost the same as $\mathbf{H}_0$, which is determined by the number of BS antennas $N$. Thus, the performance of projected gradient descent is closer to the method in \cite{an2025stacked_TWC} when $N/M$ becomes relatively large. However, at the same time, the advantages in reducing transmission overhead also shrink when $N/M$ since we need to transmit more pilots in each iteration.
+\end{remark}
+
+
+\subsection{Diagonal Limitation of SIM Phase Matrices}
+In this section, we aim to discuss the practical restrictions of SIMs. As shown above, we know that the proposed projected gradient algorithm can converge to a set of suboptimal $\overline{\mathbf \Phi}$. We then consider the specific structure determined by \eqref{phibar}. To simplify the discussion, we first make the following assumption.
+\begin{assumption} \label{ass}
+$\overline{\mathbf \Phi}$ can take values from $\mathcal{C}^{M\times M}$ within the feasible set of $\{\Phi_l\}, l\in\mathcal{L}$, where
+\begin{equation}\label{phibar}
+    \overline{\mathbf \Phi}=f(\mathbf{\Phi}_1,\cdots,\mathbf{\Phi}_l):=\mathbf{\Phi}_1\mathbf{H}_1\cdots\mathbf{H}_{L-1}\mathbf{\Phi}_L.
+\end{equation}
+\end{assumption}
+Under Assumption \ref{ass}, we have the following theorem.
+\begin{theorem}\label{the:2}
+Consider $\overline{\mathbf{\Phi}}$ as defined in \eqref{phibar}, denote
+\begin{equation}
+D(\overline{\mathbf{\Phi}}, \mathbf{\Delta}_{\overline{\Phi}},\eta):=f(\mathbf{\Phi}_1-\eta\mathbf{\Delta}_{\Phi_1},\cdots,\mathbf{\Phi}_L-\eta\mathbf{\Delta}_{\Phi_L})-\overline{\mathbf{\Phi}},
+\end{equation}
+where
+\begin{equation}
+\mathbf{\Delta}_{\Phi_l}:=\mathcal{Q}_\mr{diag}\left(\mathbf{H}_{l-1}^\mr{H}\mathbf{\Phi}_{l-1}^\mr{H}\cdots\mathbf{H}_1^\mr{H}\mathbf{\Phi}_1^\mr{H}\mathbf{\Delta}_{\overline{\Phi}}\mathbf{\Phi}_L^\mr{H}\mathbf{H}_{L-1}^\mr{H}\cdots\mathbf{H}_l^\mr{H}\right),
+\end{equation}
+and $\mathcal{Q}_\mr{diag}\mathbf{X}$ is a projection operator that extracts the diagonal elements of $\mathbf{X}$ while retaining the shape, i.e.,
+\begin{equation}
+\left[\mathcal{Q}_\mr{diag}\mathbf{X}\right]_{i,j}=
+\begin{cases}
+X_{i,i}, & i=j,\\
+0, & i\neq j.
+\end{cases}
+\end{equation}
+We denote the angle between two matrices as \begin{equation}\angle(\mathbf{A},\mathbf{B}):=\arccos\frac{\Re\langle\mathbf{A},\mathbf{B}\rangle}{\|\mathbf{A}\|\|\mathbf{B}\|}.
+\end{equation}
+
+Thus, for any $0<\epsilon,\zeta<1$ and $0<\xi_1<1<\xi_2$, if we always have the following
+\begin{equation}
+\cos\angle\left( D(\overline{\mathbf{\Phi}}, \mathbf{\Delta}_{\overline{\Phi}},\eta), \mathbf{\Delta}_{\overline{\Phi}}\right)\geq\epsilon,\label{angle}
+\end{equation}
+\begin{equation}
+(1-\epsilon^2)\left\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right\|^2 \leq \zeta\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|^2,
+\end{equation}
+\begin{equation}
+\xi_1\eta\|\mathbf{\Delta}_{\overline{\Phi}}\|\leq\|D(\overline{\mathbf{\Phi}}, \mathbf{\Delta}_{\overline{\Phi}},\eta)\|\leq\xi_2\eta\|\mathbf{\Delta}_{\overline{\Phi}}\|,
+\end{equation}
+\begin{equation}
+0<\eta<\frac{4\epsilon-4\sqrt{\epsilon^2-1+\zeta}}{\beta\xi_2\|\mathbf{A}\|^2}\label{PGD2_eta},
+\end{equation}
+for some $\eta$, the following method converges to the same suboptimal set as \eqref{PGD}.
+\begin{equation}
+\mathbf{X}_l=\mathbf{X}_l-\eta \mathcal{Q}_\mr{diag}\left(\left(\partial_{\mathbf{X}^*_l}\ell\right)\left(\mathbf{B}_l^\dagger\mathbf{B}_l\right)^{\mr H}\right).\label{PGD2}
+\end{equation}
+\end{theorem}
+\begin{proof}
+Following Lemma \ref{lem:descent}, we know
+\begin{equation}
+\begin{aligned}
+&\ell(\mathbf{B}_{t+1})-\ell(\mathbf{B}_t)\\
+\leq&\!-\!2\Re\langle\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, (\overline{\mathbf{\Phi}}_{t+1}-\overline{\mathbf{\Phi}}_t)\rangle+\frac{\beta}{2}\|\mathbf{A}\|^2\|(\overline{\mathbf{\Phi}}_{t+1}-\overline{\mathbf{\Phi}}_t)\|^2\\
+=&\!-\!2\Re\langle\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\rangle\\
+&+\frac{\beta}{2}\|\mathbf{A}\|^2\|D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\|^2.
+\end{aligned}
+\end{equation}
+
+We note that since $\left\langle\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, \left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\rangle=\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|^2$ always holds, we know
+\begin{equation}
+   \angle\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, \left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right)=\arccos\frac{\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\|}{\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\|}.
+\end{equation}
+Thus, from \eqref{angle}, we know
+\begin{equation}
+\begin{aligned}
+&\frac{\Re\langle\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\rangle}{\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\|\|D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\rangle\|}\\
+=&\cos\angle\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\right)\\
+\geq&\cos\left(\angle\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell, \left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right)+\arccos\epsilon\right)\\
+=&\frac{\epsilon\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|\!-\!\sqrt{(1-\epsilon^2)\left(\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\|^2\!-\!\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|^2\right)}}{\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\|}\\
+\geq&\left(\epsilon-\sqrt{\epsilon^2-1+\zeta}\right)\frac{\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|}{\|\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\|}.
+\end{aligned}
+\end{equation}
+Thus,
+\begin{equation}
+\begin{aligned}
+&\ell(\mathbf{B}_{t+1})-\ell(\mathbf{B}_t)\\
+\leq&2C_1\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|\|D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\|\\&+\frac{\beta\|\mathbf{A}\|^2}{2}\|D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\|^2\\
+\leq&\left(2C_1\!-\!\frac{\beta\xi_2\eta\|\mathbf{A}\|^2}{2}\right)\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right)\!\! \mathbf{Q}_t\right\|\!\|D(\overline{\mathbf{\Phi}}_t, (\partial_{\overline{\mathbf{\Phi}}^*_t}\ell)\mathbf{Q}_t,\eta)\|,
+\end{aligned}
+\end{equation}
+where $C_1:=\epsilon-\sqrt{\epsilon^2-1+\zeta}$. From \eqref{PGD2_eta}, we further know $C_2:=2C_1-\frac{\beta\xi_2\eta\|\mathbf{A}\|^2}{2}<0$
+\begin{equation}
+\ell(\mathbf{B}_{t+1})-\ell(\mathbf{B}_t)
+\leq\xi_1\eta C_2\left\|\left(\partial_{\overline{\mathbf{\Phi}}^*_t}\ell\right) \mathbf{Q}_t\right\|^2,
+\end{equation}
+which concludes the proof.
+\end{proof}
+
+Regarding the premise of Theorem \ref{the:2}, we have the following remarks showing that it is applicable to the proposed algorithm.
+\begin{remark}
+As $L$ becomes larger, Assumption \ref{ass} is more likely to be satisfied if we do not consider the power constraint of SIM atoms. Considering the practical power constraints, we only need to add a convex feasible set to Assumption \ref{ass}. Moreover, even if Assumption \ref{ass} is not strictly satisfied, the same discussion procedure still holds when working in a subspace.
+\end{remark}
+\begin{remark}
+Regarding restrictions \eqref{angle}-\eqref{PGD2_eta}, according to the definition of gradients, we know that $\lim_{\eta\rightarrow0}\frac{\|D(\overline{\mathbf{\Phi}}, \mathbf{\Delta}_{\overline{\Phi}},\eta)\|}{\eta\|\mathbf{\Delta}_{\overline{\Phi}}\|}=1$. Thus, we can choose $\epsilon=\xi_1=1-\varepsilon, \xi_2=1+\varepsilon$ with sufficiently small $\varepsilon$. It is easy to verify that the restrictions \eqref{angle}-\eqref{PGD2_eta} hold with sufficiently small $\eta$.
+\end{remark}
+\subsection{Influence of Noise}
+In the proposed method, we omitted the noise introduced in the backward transmission. Such noise is unavoidable in wireless systems. However, it is not always harmful. As shown in Theorem 1 of \cite{JSAC}, adding noise after each step does not affect the convergence of the gradient descent algorithm in convex problems while reducing the convergence rate by a constant multiple determined by the noise level.
+
+Moreover, according to the saddle-escape theory \cite{ge2015escaping, du2017gradient}, introducing small random perturbations enables the iterate to escape such regions along directions of negative curvature and continue descending.
+Although the objective function $\ell_1$ or $\ell_2$ does not contain saddle points, the projection matrix $\mathbf{Q}_t$ may introduce spurious saddle-like stationary regions near the constraint boundary, where the projected gradient vanishes but the true gradient does not. However, such points are non-stationary in the original space.
+Consequently, the perturbed projected gradient method can reduce the possibility of falling into these artificial saddle points and is very likely to converge toward the global optimum.
+\subsection{Transmission and Computational Complexity}
+Here, we show the transmission and computational complexities of both proposed methods. Denote the total number of iterations by $T$. From the algorithm overflow, we know that for each iteration, both proposed methods require downlink and uplink transmissions of $N$ MIMO symbols. Thus, the total transmission overhead becomes $NT$ for both directions. Through basic linear algebra, we know the minimum transmission overhead of $M$ MIMO symbols for traditional channel estimation of $\mathbf{G}\in\mathcal{C}^{MN}$. Moreover, due to the existence of background noise, the estimation results with minimum transmissions usually have poor quality since we cannot conduct effective beamforming before finishing channel estimation. Thus, the proposed method reduces the overall transmission overhead when the number of SIM elements is large and that of P2GD iterations is small.
+
+
+
+As for the computational complexity, we briefly summarize the dominant costs of the proposed UE-P2GD and BS-P2GD algorithms. In each iteration, the BS first generates the pilot matrix $\mathbf{X}_0 = \mathbf{F}\mathbf{P}^{1/2}$ and updates the effective SIM response $\mathbf{B}_\ell = \mathbf{B}_{\ell-1}\mathbf{H}_{\ell-1}\boldsymbol{\Phi}_\ell$, which requires $\mathcal{O}(L N M^2)$ complex multiplications. The projected-gradient step further involves computing the pseudo-inverse $(\mathbf{B}_\ell^\top)^\dagger$ and multiplying it with the $N\times N$ uplink matrix $\mathbf{U}_0$, which scales as $\mathcal{O}(L N^2 M)$ when $M \geq N$. Since the SIM phase matrices are diagonal, only $M$ entries per layer need to be updated, so the cost of forming and projecting the diagonal gradients from \eqref{BP4} and \eqref{final3}/\eqref{final3_3} is of order $\mathcal{O}(L N M)$ and is negligible compared with the matrix–matrix multiplications. On the UE side, computing the local gradients $\{\mathbf{g}_i\}_{i=1}^N$ from \eqref{bp:y} or \eqref{bp_y2} involves only $\mathcal{O}(N^2)$ operations per iteration. Therefore, the overall per-iteration computational complexity of both proposed schemes is
+\begin{equation}
+\mathcal{O}\big(LN M^2 + LN^2 M\big) \approx \mathcal{O}\big(LNM^2\big).
+\end{equation}
+
+Thus, the total complexity over $T$ iterations scales as $\mathcal{O}(T L N M^2)$. Compared with conventional SIM beamforming approaches that require explicit estimation of the full $M\times N$ channel matrix followed by alternating optimization over dense precoding variables, the proposed over-the-air gradient framework avoids cubic dependence on the SIM size and remains computationally tractable even for large-aperture metasurfaces.
+
+\subsection{Conclusion Remark}
+In this section, we show that the proposed methods can almost converge to the optimal point with a sufficiently small learning rate and infinite time. However, in practical systems, the coherent time of the channel is short, and each iteration incurs additional transmission overhead. Thus, we tend to use radical settings with a large learning rate, which do not ensure convergence.
+\section{Simulation Results}
+\subsection{Simulation Scenario}
+In this paper, we consider the scenario introduced in Section II, where the default parameters are listed in Table \ref{tab:exp}. Specifically, we independently generate 50 scenarios under each parameter setting, and they are reused in all experiments to ensure fairness. All results are based on the average of such 50 scenarios.
+\begin{table}[t]
+\centering
+\begin{tabular}{c|c|c}
+\hline
+Parameter Name / Function & Notation & Value  \\ \hline
+Users / BS antennas  & $N$ & 4 \\
+SIM elements per layer& $M$ & $7\times7=49$ \\
+$\#$ of SIM layers & $L$ & 5 \\
+SIM overall thickness& $D$ & $5.36$ cm \\
+Carrier frequency & $f_c$ & 28 GHz \\
+Wavelength & $\lambda$ & 1.07 cm \\
+BS \& SIM deployment height & $h$ & 10 m \\
+UE distribution range & $(d_{r,\min}, d_{r,\max})$& (100, 250) m \\
+Path loss reference & $C_0$ & $-35$ dB \\
+Path loss exponent & $\mu$ & 3.5 \\
+% Spatial correlation & $\rho_{\text{spatial}}$ & 0.7 \\
+% Temporal correlation & $\rho$ & 0.90, 0.95, 1.0 \\
+Background noise power & $\sigma^2$ & $-104$ dBm \\
+BS maximum power & $P_\mr{max}$ & 100 mW \\
+UE maximum power & $P_\mr{UE}$ & 50 mW \\
+\hline
+\end{tabular}
+\caption{Basic simulation parameters.}\label{tab:exp}
+\end{table}
+\subsection{Comparison Algorithms}
+In this paper, we mainly consider four algorithms, including the two proposed ``UE-P2GD'' and ``BS-P2GD'' algorithms and their corresponding ideal versions, ``UE-GD'' and ``BS-GD.'' In the ideal versions of both algorithms, we use the same loss functions while utilizing the ideal gradient in optimization, which are simple aliases of that in \cite{an2025stacked_TWC}.
+
+\subsection{Comparison Among Different Methods}
+In this section, we show the comparison among all comparison algorithms. Based on
+\subsection{Effect of Iteration Steps}
+
+\subsection{Effect of Background Noise Power}
+
+\subsection{Effect of SIM Elements per Layer and Antenna Size}
+
+\subsection{Effect of Number of SIM Layers}
+
+\section{Conclusion and Future Directions}
+
+This work introduces a gradient-driven optimization framework for SIM-assisted TDD MIMO systems, aiming to overcome the inherent limitations of conventional channel estimation and precoding strategies. By exploiting channel reciprocity and incorporating over-the-air gradient feedback, the proposed approach enables the joint refinement of SIM configuration and transmit power allocation under realistic system constraints. The framework is grounded in rigorous theoretical analysis, which establishes the convergence properties of the projected gradient method and provides insights into its behavior under different operating conditions. Extensive simulations further demonstrate its potential to reduce channel estimation overhead and improve adaptability in dynamic environments, particularly when frequent channel variations require exaggerated channel estimation overhead in traditional schemes.
+
+Although the performance in highly stable scenarios remains suboptimal compared to ideal benchmarks, the proposed method offers a promising pathway for enhancing real-time channel tracking and mitigating the computational burden associated with iterative estimation. Moreover, the modular nature of the architecture suggests strong extensibility, allowing integration with advanced optimization techniques and adaptation to emerging paradigms such as multi-base station coordination, UAV-assisted networks, and semantic communication. These attributes position the framework as a versatile foundation for future research on intelligent and scalable wireless systems.
+\printbibliography
+\end{document}

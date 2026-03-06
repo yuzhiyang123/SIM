@@ -68,38 +68,22 @@ python paper_experiments/run_paper_experiments.py \
 ```
 
 
-## 5) 每种方法配置接口（自动选优 / 手动配置）+ 50 seeds, 10 steps, 4条曲线
+## 5) 你刚刚需要的实验：每种方法取最优配置，50 seeds，10 steps，画4条 step-sumrate 曲线
 
-### A. 自动选优模式（默认）
-先确保你已有 `best_by_method_scenario.csv`（例如在 `results/analysis/` 下）：
+先确保你已有 `best_by_method_scenario.csv`（例如在 `results/analysis/` 下）。然后运行：
 
 ```bash
 python paper_experiments/run_best4_step_curve.py   --best-csv results/analysis/best_by_method_scenario.csv   --num-seeds 50   --seed-start 42   --steps 10   --out-dir results/best4_step_curve
 ```
 
-可选：只在固定场景下自动选优（例如 `layers=5, dt_over_lambda=10`）：
+可选：如果你只想固定某一个场景（比如 `layers=5, dt_over_lambda=10`）下比较四种方法：
 
 ```bash
 python paper_experiments/run_best4_step_curve.py   --best-csv results/analysis/best_by_method_scenario.csv   --layers 5   --dt-over-lambda 10   --num-seeds 50   --steps 10   --out-dir results/best4_step_curve_l5_dt10
 ```
 
-### B. 手动配置模式（你现在需要的接口）
-1) 先导出配置模板：
-
-```bash
-python paper_experiments/run_best4_step_curve.py   --dump-config-template paper_experiments/manual_best4_template.json
-```
-
-2) 手动编辑这个 JSON（每个方法都能独立改 `layers/dt_over_lambda` + 所有算法超参数）
-
-3) 用手动 JSON 运行（会覆盖自动选优逻辑）：
-
-```bash
-python paper_experiments/run_best4_step_curve.py   --manual-config-json paper_experiments/manual_best4_template.json   --num-seeds 50   --seed-start 42   --steps 10   --out-dir results/best4_step_curve_manual
-```
-
 输出文件：
 - `step_curve_raw.csv`：每个 seed、每个 step 的原始 rate
 - `step_curve_summary.csv`：每个方法每个 step 的均值/方差（4条曲线画这个）
-- `chosen_best_configs.csv`：本次实际使用的参数快照（便于论文复现）
+- `chosen_best_configs.csv`：本次选用的最优参数
 - `step_curve_4methods.png`：自动画图（若环境缺少 matplotlib 会跳过画图，仅保留 CSV）
