@@ -66,3 +66,24 @@ python paper_experiments/run_paper_experiments.py \
   --method-param-json paper_experiments/method_override.json \
   --out-dir results/paper_experiments_override
 ```
+
+
+## 5) 你刚刚需要的实验：每种方法取最优配置，50 seeds，10 steps，画4条 step-sumrate 曲线
+
+先确保你已有 `best_by_method_scenario.csv`（例如在 `results/analysis/` 下）。然后运行：
+
+```bash
+python paper_experiments/run_best4_step_curve.py   --best-csv results/analysis/best_by_method_scenario.csv   --num-seeds 50   --seed-start 42   --steps 10   --out-dir results/best4_step_curve
+```
+
+可选：如果你只想固定某一个场景（比如 `layers=5, dt_over_lambda=10`）下比较四种方法：
+
+```bash
+python paper_experiments/run_best4_step_curve.py   --best-csv results/analysis/best_by_method_scenario.csv   --layers 5   --dt-over-lambda 10   --num-seeds 50   --steps 10   --out-dir results/best4_step_curve_l5_dt10
+```
+
+输出文件：
+- `step_curve_raw.csv`：每个 seed、每个 step 的原始 rate
+- `step_curve_summary.csv`：每个方法每个 step 的均值/方差（4条曲线画这个）
+- `chosen_best_configs.csv`：本次选用的最优参数
+- `step_curve_4methods.png`：自动画图（若环境缺少 matplotlib 会跳过画图，仅保留 CSV）
